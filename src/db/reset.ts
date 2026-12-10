@@ -8,7 +8,7 @@ async function main() {
   const host = new URL(url).hostname;
   if (!["localhost", "127.0.0.1"].includes(host)) throw new Error(`Nekter å nullstille ${host}. Bare localhost.`);
   const sql = postgres(url, { max: 1 });
-  await sql`truncate agenda_item, result, game_player, game, meeting_player, meeting, adjustment, audit_log restart identity cascade`;
+  await sql`truncate agenda_item, player_pin, game_score, result, game_player, game, meeting_player, meeting, adjustment, audit_log restart identity cascade`;
   await sql.end();
   console.log("Alle tabeller tømt.");
 }

@@ -1,8 +1,10 @@
 import "dotenv/config";
+import { randomInt } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { agendaFromTemplate, gamesFromTemplate, meetingInfoFromTemplate, season, mellomspillTemplates } from "../config/games";
-import { agendaItem, auditLog, game, meeting } from "./schema";
+import { playerIds } from "../config/players";
+import { agendaItem, auditLog, game, meeting, playerPin } from "./schema";
 
 // Idempotent: inserts the planned season only when the meeting table is empty.
 // Each meeting gets its template agenda (round 2 secret) and two games.
@@ -12,6 +14,11 @@ async function main() {
   if (!url) throw new Error("DATABASE_URL mangler");
   const client = postgres(url, { max: 1 });
   const db = drizzle(client);
+
+  // Personal PINs: only for players without one, so reruns never change a PIN.
+  const pins = playerIds.map((playerId) => ({ playerId, pin: String(100 + randomInt(900)) }));
+  const added = await db.insert(playerPin).values(pins).onConflictDoNothing().returning();
+  if (added.length) console.log(`Lagde PIN for ${added.length} spillere.`);
 
   const existing = await db.select({ id: meeting.id }).from(meeting).limit(1);
   if (existing.length > 0) {

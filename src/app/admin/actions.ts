@@ -271,11 +271,75 @@ export async function deleteAgendaItem(id: number) {
 /** Marks an agenda item as happening now (null clears). Also sets the meeting live. */
 export async function setCurrentAgendaItem(meetingId: number, itemId: number | null) {
   await requireAdmin();
+  await goToStep(meetingId, itemId);
+  refresh();
+}
+
+/**
+ * Makes a step current and applies its side effects:
+ * spill opens the round's game (players from attendance), resultat closes it,
+ * mellomspill closes the mellomspill played before this meeting.
+ */
+async function goToStep(meetingId: number, itemId: number | null) {
+  const [m] = await db.select().from(t.meeting).where(eq(t.meeting.id, meetingId));
+  if (!m) throw new Error("Møtet finnes ikke");
   await db
     .update(t.meeting)
     .set(itemId === null ? { currentAgendaItemId: null } : { currentAgendaItemId: itemId, status: "live" })
     .where(eq(t.meeting.id, meetingId));
-  await audit("agenda.current", { meetingId, itemId });
+  const [item] = itemId === null ? [] : await db.select().from(t.agendaItem).where(eq(t.agendaItem.id, itemId));
+  if (item?.round && (item.kind === "spill" || item.kind === "resultat")) {
+    const [g] = await db
+      .select()
+      .from(t.game)
+      .where(and(eq(t.game.meetingId, meetingId), eq(t.game.kind, "kveld"), eq(t.game.order, item.round)));
+    if (g && item.kind === "spill") {
+      await db.update(t.game).set({ status: "aapen" }).where(eq(t.game.id, g.id));
+      const players = await db.select().from(t.gamePlayer).where(eq(t.gamePlayer.gameId, g.id));
+      if (players.length === 0) {
+        const present = await db
+          .select({ playerId: t.meetingPlayer.playerId })
+          .from(t.meetingPlayer)
+          .where(and(eq(t.meetingPlayer.meetingId, meetingId), eq(t.meetingPlayer.present, true)));
+        if (present.length) await db.insert(t.gamePlayer).values(present.map((x) => ({ gameId: g.id, playerId: x.playerId })));
+      }
+    }
+    if (g && item.kind === "resultat") await db.update(t.game).set({ status: "ferdig" }).where(eq(t.game.id, g.id));
+  }
+  if (item?.kind === "mellomspill") {
+    await db
+      .update(t.game)
+      .set({ status: "ferdig" })
+      .where(and(eq(t.game.kind, "mellomspill"), eq(t.game.beforeMeetingNumber, m.number)));
+  }
+  await audit("agenda.current", { meetingId, itemId, kind: item?.kind });
+}
+
+/** Next/previous step. Next from a planned meeting starts it; next after the last step finishes it. */
+export async function stepMeeting(meetingId: number, dir: 1 | -1) {
+  await requireAdmin();
+  const { moveStep } = await import("@/lib/evening");
+  const [m] = await db.select().from(t.meeting).where(eq(t.meeting.id, meetingId));
+  if (!m) throw new Error("Møtet finnes ikke");
+  const items = await db.select().from(t.agendaItem).where(eq(t.agendaItem.meetingId, meetingId));
+  const current = m.status === "ferdig" ? null : m.currentAgendaItemId;
+  const target = m.status === "ferdig" && dir === -1 ? moveStep(items, null, -1) : moveStep(items, current, dir);
+  if (target) {
+    await goToStep(meetingId, target.id);
+  } else if (dir === 1 && current !== null) {
+    await db.update(t.meeting).set({ status: "ferdig", currentAgendaItemId: null }).where(eq(t.meeting.id, meetingId));
+    await audit("meeting.status", { meetingId, status: "ferdig" });
+  } else if (dir === -1 && m.status === "ferdig") {
+    const last = [...items].sort((a, b) => b.order - a.order)[0];
+    if (last) await goToStep(meetingId, last.id);
+  }
+  refresh();
+}
+
+export async function setGameStatus(gameId: number, status: "planlagt" | "aapen" | "ferdig") {
+  await requireAdmin();
+  await db.update(t.game).set({ status }).where(eq(t.game.id, gameId));
+  await audit("game.status", { gameId, status });
   refresh();
 }
 
@@ -323,5 +387,30 @@ export async function setMeetingStatus(meetingId: number, status: "planlagt" | "
     .set(status === "ferdig" ? { status, currentAgendaItemId: null } : { status })
     .where(eq(t.meeting.id, meetingId));
   await audit("meeting.status", { meetingId, status });
+  refresh();
+}
+
+/* ---------- Player PINs ---------- */
+
+/** New random 3-digit PIN for one player. Logs that player out on their phone. */
+export async function regeneratePin(playerId: string) {
+  await requireAdmin();
+  if (!getPlayer(playerId)) throw new Error("Ukjent spiller");
+  const { randomInt } = await import("node:crypto");
+  const pin = String(100 + randomInt(900));
+  await db.insert(t.playerPin).values({ playerId, pin }).onConflictDoUpdate({ target: t.playerPin.playerId, set: { pin } });
+  await audit("pin.regenerate", { playerId });
+  refresh();
+}
+
+/** Creates PINs for players that have none. */
+export async function ensurePins() {
+  await requireAdmin();
+  const { randomInt } = await import("node:crypto");
+  await db
+    .insert(t.playerPin)
+    .values(playerIds.map((playerId) => ({ playerId, pin: String(100 + randomInt(900)) })))
+    .onConflictDoNothing();
+  await audit("pin.ensure", {});
   refresh();
 }

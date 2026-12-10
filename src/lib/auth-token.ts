@@ -5,6 +5,7 @@
 
 export const SITE_COOKIE = "gtj_site";
 export const ADMIN_COOKIE = "gtj_admin";
+export const PLAYER_COOKIE = "gtj_player";
 export const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 export type Scope = "site" | "admin";
@@ -58,4 +59,15 @@ export function safeNext(next: unknown, fallback = "/"): string {
   return typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
     ? next
     : fallback;
+}
+
+/** Player cookie value: "<id>.<hmac over id and PIN>". A new PIN logs the player out. */
+export async function makePlayerToken(id: string, pin: string): Promise<string> {
+  return `${id}.${await hmac(`player:${id}:${pin}`)}`;
+}
+
+export function playerIdFromToken(token: string | undefined): string | null {
+  if (!token) return null;
+  const i = token.lastIndexOf(".");
+  return i > 0 ? token.slice(0, i) : null;
 }

@@ -1,5 +1,6 @@
 import {
   boolean,
+  doublePrecision,
   integer,
   jsonb,
   pgEnum,
@@ -61,6 +62,10 @@ export const agendaItem = pgTable(
     medium: text("medium"),
     /** Worked math, "<template id>:<round>", see config/theory-math.ts. */
     theoryRef: text("theory_ref"),
+    /** What the screen shows for this step, see lib/evening.ts. */
+    kind: text("kind").notNull().default("info"),
+    /** Round 1 or 2 for oppgave/spill/resultat steps: the meeting's game with this order. */
+    round: integer("round"),
   },
   (t) => [index("agenda_meeting_idx").on(t.meetingId)],
 );
@@ -93,6 +98,8 @@ export const game = pgTable(
     opensAt: timestamp("opens_at", { withTimezone: true }),
     closesAt: timestamp("closes_at", { withTimezone: true }),
     rulesText: text("rules_text"),
+    /** Reported scores: lowest score wins instead of highest. */
+    lowerWins: boolean("lower_wins").notNull().default(false),
     play: text("play"),
     medium: text("medium"),
     gameMasterId: text("game_master_id"),
@@ -136,6 +143,33 @@ export const adjustment = pgTable("adjustment", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Scores reported from phones. One report can hold several players (a pair or a group).
+ * A player's total in a game is the sum of their rows; results are derived from the totals.
+ */
+export const gameScore = pgTable(
+  "game_score",
+  {
+    id: serial("id").primaryKey(),
+    gameId: integer("game_id")
+      .notNull()
+      .references(() => game.id, { onDelete: "cascade" }),
+    playerId: text("player_id").notNull(),
+    score: doublePrecision("score").notNull(),
+    /** Groups the rows sent together, so a report can be deleted as one. */
+    reportId: text("report_id").notNull(),
+    reportedBy: text("reported_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("game_score_game_idx").on(t.gameId)],
+);
+
+/** Personal player PINs, shown to admin so they can be handed out. */
+export const playerPin = pgTable("player_pin", {
+  playerId: text("player_id").primaryKey(),
+  pin: text("pin").notNull(),
+});
+
 export const auditLog = pgTable("audit_log", {
   id: serial("id").primaryKey(),
   action: text("action").notNull(),
@@ -149,3 +183,5 @@ export type AgendaItem = typeof agendaItem.$inferSelect;
 export type Result = typeof result.$inferSelect;
 export type Adjustment = typeof adjustment.$inferSelect;
 export type AuditLog = typeof auditLog.$inferSelect;
+export type PlayerPin = typeof playerPin.$inferSelect;
+export type GameScore = typeof gameScore.$inferSelect;

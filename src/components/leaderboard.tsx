@@ -70,7 +70,7 @@ export function LeaderboardTable({ board, large = false }: { board: Leaderboard;
             {board.today && (
               <Stat
                 label={board.today.label}
-                value={r.meetingScores.find((m) => m.meetingId === board.today!.meetingId)?.score ?? 0}
+                value={board.today.points[r.playerId] ?? 0}
                 large={large}
               />
             )}

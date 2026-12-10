@@ -20,6 +20,8 @@ import {
 export type GameWithData = t.Game & {
   participantIds: string[];
   results: t.Result[];
+  /** Reported score rows from phones. */
+  scores: t.GameScore[];
 };
 
 export type AllData = {
@@ -33,7 +35,7 @@ export type AllData = {
 export async function loadAll(): Promise<AllData> {
   // Always fresh data; stops prerendering before the DB query.
   await connection();
-  const [meetings, mp, games, gp, results, adjustments, agenda] = await Promise.all([
+  const [meetings, mp, games, gp, results, adjustments, agenda, scores] = await Promise.all([
     db.select().from(t.meeting).orderBy(asc(t.meeting.number)),
     db.select().from(t.meetingPlayer),
     db.select().from(t.game).orderBy(asc(t.game.order), asc(t.game.id)),
@@ -41,6 +43,7 @@ export async function loadAll(): Promise<AllData> {
     db.select().from(t.result),
     db.select().from(t.adjustment).orderBy(desc(t.adjustment.createdAt)),
     db.select().from(t.agendaItem).orderBy(asc(t.agendaItem.order), asc(t.agendaItem.id)),
+    db.select().from(t.gameScore).orderBy(asc(t.gameScore.createdAt), asc(t.gameScore.id)),
   ]);
 
   const attendance = new Map<number, Set<string>>();
@@ -59,6 +62,7 @@ export async function loadAll(): Promise<AllData> {
       results: results
         .filter((r) => r.gameId === g.id)
         .sort((a, b) => a.placement - b.placement),
+      scores: scores.filter((x) => x.gameId === g.id),
     })),
     adjustments,
   };
@@ -98,8 +102,8 @@ export type LeaderboardRow = Standing & {
 
 export type Leaderboard = {
   rows: LeaderboardRow[];
-  /** Meeting shown in the "I dag" column: the live one, else the last finished one. */
-  today: { meetingId: number; label: string } | null;
+  /** "I dag" column: the live meeting, else the last finished one. Includes its mellomspill. */
+  today: { meetingId: number; label: string; points: Record<string, number> } | null;
   timeline: ReturnType<typeof tellerTimeline>;
   meetings: t.Meeting[];
   completedCount: number;
@@ -122,11 +126,38 @@ export async function getLeaderboard(): Promise<Leaderboard> {
   const isToday = latest && (latest.status === "live" || latest.date === new Date().toISOString().slice(0, 10));
   return {
     rows,
-    today: latest ? { meetingId: latest.id, label: isToday ? "I dag" : `#${latest.number}` } : null,
+    today: latest
+      ? { meetingId: latest.id, label: isToday ? "I dag" : `#${latest.number}`, points: Object.fromEntries(dayPoints(data, latest)) }
+      : null,
     timeline,
     meetings: data.meetings,
     completedCount: data.meetings.filter((m) => m.status === "ferdig").length,
   };
+}
+
+/** The evening's games for a meeting, plus the mellomspill played before it. */
+export function dayGames(data: AllData, m: t.Meeting) {
+  return data.games.filter(
+    (g) => (g.kind === "kveld" && g.meetingId === m.id) || (g.kind === "mellomspill" && g.beforeMeetingNumber === m.number),
+  );
+}
+
+/** Points per player for the day: evening games + the mellomspill before the meeting. */
+export function dayPoints(data: AllData, m: t.Meeting): Map<string, number> {
+  const out = new Map<string, number>(playerIds.map((id) => [id, 0]));
+  for (const g of dayGames(data, m)) for (const e of gamePoints(g)) out.set(e.playerId, (out.get(e.playerId) ?? 0) + e.points);
+  return out;
+}
+
+/** The live meeting, else null. */
+export function liveMeeting(data: AllData) {
+  return data.meetings.find((m) => m.status === "live") ?? null;
+}
+
+/** The meeting's evening game for round 1 or 2. */
+export function roundGame(data: AllData, m: t.Meeting, round: number | null) {
+  if (!round) return null;
+  return data.games.find((g) => g.kind === "kveld" && g.meetingId === m.id && g.order === round) ?? null;
 }
 
 /** Points per player in one game (game master excluded). */

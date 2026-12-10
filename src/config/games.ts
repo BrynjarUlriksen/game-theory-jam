@@ -453,31 +453,45 @@ export const gameModeFor = (r: Round) => (r.medium === "app" ? ("mobil" as const
 const theoryText = (r: Round) => `${r.principle}\n${r.theory}\nCase: ${r.case}`;
 
 /**
- * Standard evening agenda from a template:
- * oppgave → spill → resultat → teori → spill igjen → resultat → totalt.
+ * Standard evening agenda from a template. One step per screen:
+ * velkommen → mellomspill → oppgave → spill → resultat → teori → oppgave 2 → spill 2 → resultat 2 → vinner → ledertavle.
  * Theory and round 2 are secret, so nobody sees the answer before playing.
  */
 export function agendaFromTemplate(t: GameTemplate) {
-  const base = { body: null, theory: null, secret: false, play: null, medium: null, theoryRef: null };
-  const r1 = { play: t.round1.play, medium: t.round1.medium };
-  const r2 = { play: t.round2.play, medium: t.round2.medium };
+  const base = { body: null, theory: null, secret: false, play: null, medium: null, theoryRef: null, round: null };
+  const r1 = { play: t.round1.play, medium: t.round1.medium, round: 1 };
+  const r2 = { play: t.round2.play, medium: t.round2.medium, round: 2 };
   return [
-    { ...base, order: 1, time: "17:00", title: "Mat + mellomspill" },
-    { ...base, order: 2, time: "17:30", title: `Oppgave: ${t.round1.game}`, body: t.round1.body, ...r1 },
-    { ...base, order: 3, time: "17:40", title: "Spill", ...r1 },
-    { ...base, order: 4, time: "18:00", title: "Resultat + poeng" },
-    { ...base, order: 5, time: "18:10", title: "Teori", theory: theoryText(t.round1), theoryRef: `${t.id}:1`, secret: true },
-    { ...base, order: 6, time: "18:35", title: `Runde 2: ${t.round2.game}`, body: t.round2.body, secret: true, ...r2 },
+    { ...base, order: 1, time: "17:00", kind: "intro", title: "Velkommen", body: t.summary },
+    { ...base, order: 2, time: "17:20", kind: "mellomspill", title: "Mellomspill" },
+    { ...base, order: 3, time: "17:30", kind: "oppgave", title: `Oppgave: ${t.round1.game}`, body: t.round1.body, ...r1 },
+    { ...base, order: 4, time: "17:40", kind: "spill", title: `Spill: ${t.round1.game}`, ...r1 },
+    { ...base, order: 5, time: "18:00", kind: "resultat", title: "Resultat", ...r1 },
     {
       ...base,
-      order: 7,
-      time: "18:55",
-      title: "Resultat + poeng",
+      order: 6,
+      time: "18:10",
+      kind: "teori",
+      title: `Teori: ${t.round1.principle}`,
+      theory: theoryText(t.round1),
+      theoryRef: `${t.id}:1`,
+      secret: true,
+    },
+    { ...base, order: 7, time: "18:35", kind: "oppgave", title: `Oppgave: ${t.round2.game}`, body: t.round2.body, secret: true, ...r2 },
+    { ...base, order: 8, time: "18:40", kind: "spill", title: `Spill: ${t.round2.game}`, secret: true, ...r2 },
+    {
+      ...base,
+      order: 9,
+      time: "19:00",
+      kind: "resultat",
+      title: "Resultat",
       theory: theoryText(t.round2),
       theoryRef: `${t.id}:2`,
       secret: true,
+      ...r2,
     },
-    { ...base, order: 8, time: "19:10", title: "Totalt + ferdig" },
+    { ...base, order: 10, time: "19:10", kind: "vinner", title: "Dagens vinner" },
+    { ...base, order: 11, time: "19:15", kind: "ledertavle", title: "Ledertavle" },
   ];
 }
 

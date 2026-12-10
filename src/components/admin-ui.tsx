@@ -4,6 +4,8 @@ import { Wordmark } from "@/components/site-chrome";
 
 const links = [
   { href: "/admin", label: "Oversikt" },
+  { href: "/admin/kveld", label: "Kjør kvelden" },
+  { href: "/admin/spillere", label: "Spillere" },
   { href: "/admin/moter", label: "Møter" },
   { href: "/admin/mellomspill", label: "Mellomspill" },
   { href: "/admin/spillbank", label: "Spillbank" },

@@ -1,0 +1,71 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { reportScores, type ReportState } from "@/app/player-actions";
+
+/** Score entry for one game: the reporter fills in their own score, or the whole pair/group. */
+export function ReportForm({
+  gameId,
+  me,
+  players,
+  lowerWins,
+}: {
+  gameId: number;
+  me: string;
+  players: { id: string; name: string }[];
+  lowerWins: boolean;
+}) {
+  const [state, action, pending] = useActionState<ReportState, FormData>(reportScores.bind(null, gameId), {});
+  const [group, setGroup] = useState<string[]>([me]);
+  const others = players.filter((p) => !group.includes(p.id));
+  const name = (id: string) => players.find((p) => p.id === id)?.name ?? id;
+
+  return (
+    <form
+      action={async (f) => {
+        await action(f);
+        setGroup([me]);
+      }}
+      key={state.ok}
+      className="flex flex-col gap-3"
+    >
+      {group.map((id) => (
+        <label key={id} className="flex items-center gap-3 rounded-2xl bg-krem px-4 py-3">
+          <span className="flex-1 text-lg font-semibold">{name(id)}</span>
+          <input
+            name={`score:${id}`}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="Poeng"
+            className="input w-28 text-center text-xl"
+          />
+          {id !== me && (
+            <button type="button" onClick={() => setGroup(group.filter((x) => x !== id))} className="btn-outline btn-sm">
+              ✕
+            </button>
+          )}
+        </label>
+      ))}
+      {others.length > 0 && (
+        <select
+          value=""
+          onChange={(e) => e.target.value && setGroup([...group, e.target.value])}
+          className="input"
+        >
+          <option value="">+ Legg til medspiller</option>
+          {others.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <p className="text-xs text-burgunder-50">{lowerWins ? "Lavest vinner" : "Høyest vinner"}</p>
+      {state.error && <p className="font-medium text-korall">{state.error}</p>}
+      {state.ok && <p className="font-medium text-emerald-700">{state.ok}</p>}
+      <button className="btn-primary py-3 text-lg" disabled={pending}>
+        {pending ? "Sender …" : "Send"}
+      </button>
+    </form>
+  );
+}
