@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Game Theory Jam
 
-## Getting Started
+Small Next.js app for a monthly game theory meetup: leaderboard, program, meeting archive, player stats and an admin panel.
 
-First, run the development server:
+Stack: Next.js 16 (App Router, Cache Components), React 19, Tailwind v4, Drizzle ORM + postgres-js, Postgres (Neon in prod, Docker locally), vitest.
+
+## Local setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env
+pnpm install
+pnpm dev:demo    # Postgres on :5433 + migrate + fake season + dev server
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Other modes:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+pnpm dev:fresh   # keep current local data
+pnpm db:demo     # reset local DB to the fake season (5 done, 1 live, mellomspill, adjustment)
+pnpm db:reset    # wipe local DB + empty season (local only)
+pnpm db:seed     # empty season: 8 planned meetings + first mellomspill (skips if meetings exist)
+pnpm db:down     # stop Postgres (data stays in the docker volume)
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`db:demo` wipes every table and refuses any host other than localhost, so it never touches Neon.
 
-## Learn More
+Open http://localhost:3000 and enter the site PIN (default `1337`). Admin is at `/admin` (PIN from `ADMIN_PIN`, default `42069`).
 
-To learn more about Next.js, take a look at the following resources:
+## Environment variables
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Variable         | Required | Description                                                                                         |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`   | yes      | Postgres connection string. Set automatically by the Neon integration on Vercel.                     |
+| `SITE_PIN`       | no       | PIN for the whole site. Default `1337`.                                                              |
+| `ADMIN_PIN`      | no       | PIN for `/admin`. Default `42069`.                                                                   |
+| `COOKIE_SECRET`  | yes      | Secret that signs the access cookies. Use a long random string in prod.                              |
+| `PLAYER_PINS`    | later    | JSON with personal 3-digit PINs, for example `{"brynjar":"123"}`. Keys are ids in `src/config/players.ts`. |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Changing `SITE_PIN`, `ADMIN_PIN` or `COOKIE_SECRET` logs everyone out.
 
-## Deploy on Vercel
+## Scripts
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Script             | What it does                                            |
+| ------------------ | ------------------------------------------------------- |
+| `pnpm dev`         | Start the dev server.                                   |
+| `pnpm test`        | Run the scoring unit tests (vitest).                    |
+| `pnpm db:generate` | Make a new migration in `drizzle/` from `src/db/schema.ts`. |
+| `pnpm db:migrate`  | Apply migrations to `DATABASE_URL`.                     |
+| `pnpm db:seed`     | Insert the 8 planned meetings and the first mellomspill. Skips when meetings exist. |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Structure
+
+- `src/proxy.ts`: the only access gate. Site PIN cookie for every route, admin cookie for `/admin/*`. Admin server actions also call `requireAdmin()`.
+- `src/config/players.ts`: hardcoded players. `src/config/rules.ts`: drop rules and points tables.
+- `src/lib/scoring.ts`: pure scoring logic, tested in `src/lib/scoring.test.ts`. Points are computed from placements and never stored.
+- `src/lib/data.ts`: loads all data and maps it to the scoring input. The data set is tiny, so pages load everything per request.
+- `src/app/(site)`: public pages. `src/app/skjerm`: projector leaderboard (also `/?skjerm=1`). `src/app/admin`: admin panel; every write adds a row to `audit_log`.
+
+## Deploy to Vercel
+
+1. Import the repo in Vercel (framework preset: Next.js).
+2. Storage → Marketplace → add **Neon** and connect it to the project. This sets `DATABASE_URL`.
+3. Project settings → Environment Variables: set `SITE_PIN`, `ADMIN_PIN`, `COOKIE_SECRET` and `PLAYER_PINS`.
+4. Run the migrations and the seed against Neon from your machine:
+   ```bash
+   vercel env pull .env.production.local
+   DATABASE_URL="$(grep ^DATABASE_URL .env.production.local | cut -d= -f2- | tr -d '"')" pnpm db:migrate
+   DATABASE_URL="..." pnpm db:seed
+   ```
+   Use the unpooled Neon URL for migrations if the pooled one gives errors.
+5. Deploy. Run `pnpm db:migrate` again after each schema change.
