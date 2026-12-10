@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agendaFromTemplate, gameTemplates } from "@/config/games";
-import { moveStep, parseScore, placementsFromScores } from "./evening";
+import { defaultGroupSize, hostPlays, moveStep, parseScore, placementsFromScores, splitGroups } from "./evening";
 
 describe("evening steps", () => {
   const items = agendaFromTemplate(gameTemplates[0]).map((a, i) => ({ ...a, id: i + 10 }));
@@ -68,5 +68,50 @@ describe("reported scores", () => {
     expect(parseScore("-3")).toBe(-3);
     expect(parseScore("")).toBeNull();
     expect(parseScore("abc")).toBeNull();
+  });
+});
+
+describe("groups", () => {
+  const ids = ["a", "b", "c", "d", "e", "f", "g"];
+  const seeded = () => {
+    let x = 1;
+    return () => ((x = (x * 16807) % 2147483647) - 1) / 2147483646;
+  };
+
+  it("pairs with an odd count give one trio, nobody alone", () => {
+    const g = splitGroups(ids, 2, seeded());
+    expect(g.map((x) => x.length).sort()).toEqual([2, 2, 3]);
+    expect(g.flat().sort()).toEqual(ids);
+  });
+
+  it("every player is in exactly one group", () => {
+    for (const size of [2, 3, 4, 7, 10]) {
+      const g = splitGroups(ids, size, seeded());
+      expect(g.flat().sort()).toEqual(ids);
+      expect(g.every((x) => x.length >= Math.min(size, ids.length))).toBe(true);
+    }
+  });
+
+  it("default size follows the play format", () => {
+    expect(defaultGroupSize("1v1", 9)).toBe(2);
+    expect(defaultGroupSize("lag", 9)).toBe(5);
+    expect(defaultGroupSize("alle", 9)).toBe(9);
+  });
+});
+
+describe("host", () => {
+  it("plays when that makes pairs even", () => {
+    expect(hostPlays(7, 2, false)).toBe(true); // 8 → 4 pairs
+    expect(hostPlays(8, 2, false)).toBe(false); // 9 → host sits out, 4 pairs
+  });
+
+  it("plays when that fills teams of 3", () => {
+    expect(hostPlays(8, 3, false)).toBe(true);
+    expect(hostPlays(9, 3, false)).toBe(false);
+    expect(hostPlays(7, 3, false)).toBe(false); // 8 is not divisible by 3 either: host sits out
+  });
+
+  it("always plays when everyone plays together", () => {
+    expect(hostPlays(8, 9, true)).toBe(true);
   });
 });
