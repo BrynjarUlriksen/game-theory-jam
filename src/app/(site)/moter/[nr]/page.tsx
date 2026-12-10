@@ -17,7 +17,21 @@ async function Meeting({ params }: { params: PageProps<"/moter/[nr]">["params"] 
 
   // Only games with results: unplayed games (e.g. secret round 2) stay hidden.
   const games = data.games.filter((g) => g.meetingId === m.id && g.results.length > 0);
-  const mellomspill = data.games.filter((g) => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number);
+  // Mellomspill is played before the meeting, so its results show even before the meeting is revealed.
+  const mellomspill = data.games.filter(
+    (g) => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number && (g.status !== "planlagt" || g.results.length > 0),
+  );
+  const mellomspillSection =
+    mellomspill.length > 0 ? (
+      <section id="mellomspill" className="mb-8 scroll-mt-24">
+        <h2 className="mb-3 text-2xl font-semibold">Mellomspill før møtet</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {mellomspill.map((g) => (
+            <GameResults key={g.id} game={g} />
+          ))}
+        </div>
+      </section>
+    ) : null;
   const standings = computeStandings(toScoringInput(data));
   const meetingScores = standings
     .map((s) => ({ playerId: s.playerId, score: s.meetingScores.find((x) => x.meetingId === m.id) }))
@@ -34,6 +48,7 @@ async function Meeting({ params }: { params: PageProps<"/moter/[nr]">["params"] 
           </div>
           {m.theme && <p className="mt-3 text-burgunder-50">{m.theme}</p>}
         </div>
+        {mellomspillSection}
         <MeetingInfo meeting={m} showTheory={meetingTheoryRevealed(data, m)} />
       </>
     );
@@ -66,16 +81,7 @@ async function Meeting({ params }: { params: PageProps<"/moter/[nr]">["params"] 
       })()}
 
 
-      {mellomspill.length > 0 && (
-        <section className="mb-8">
-          <h2 className="mb-3 text-2xl font-semibold">Mellomspill før møtet</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {mellomspill.map((g) => (
-              <GameResults key={g.id} game={g} />
-            ))}
-          </div>
-        </section>
-      )}
+      {mellomspillSection}
 
       {games.length > 0 && (
         <section className="mb-8">

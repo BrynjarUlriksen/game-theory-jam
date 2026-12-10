@@ -49,7 +49,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "svik-eller-samarbeid",
     title: "Svik eller samarbeid",
     theme: "Dominant strategi + gjentatte spill",
-    summary: "Når lønner det seg å samarbeide, og når lønner det seg å svike? Vi spiller fangens dilemma og ser hvorfor smarte folk ender opp med det dårligste for begge.",
+    summary: "Samarbeide eller svike? Vi spiller fangens dilemma, først én gang og så om igjen.",
     round1: {
       game: "Fangens dilemma",
       play: "rundbord",
@@ -73,7 +73,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "felleskassen",
     title: "Felleskassen",
     theme: "Pareto-optimalitet + atferdsøkonomi",
-    summary: "Alle tjener på at alle bidrar, men hver enkelt tjener på å la være. Vi spiller om en felles pott og ser hvor lenge samarbeidet holder.",
+    summary: "Alle får sjetonger og velger hvor mye de legger i en felles pott.",
     round1: {
       game: "Felleskassen",
       play: "alle",
@@ -97,7 +97,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "kakefordeling",
     title: "Kakefordeling",
     theme: "Bakoverinduksjon + troverdige trusler",
-    summary: "Hvor lite kan du tilby før den andre sier nei? Vi deler godteri og tester om trusler faktisk er verdt noe.",
+    summary: "Hvor lite kan du tilby før den andre sier nei? Vi deler godteri, og så spiller vi etablert mot nykommer.",
     round1: {
       game: "Ultimatumspillet",
       play: "rundbord",
@@ -121,7 +121,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "tankelesing",
     title: "Tankelesing",
     theme: "Koordinering + blandede strategier",
-    summary: "Kan vi treffe det samme svaret uten å snakke sammen? Og når er det best å være helt uforutsigbar?",
+    summary: "Kan vi treffe samme svar uten å snakke sammen? Etterpå blir det straffespark.",
     round1: {
       game: "Schelling-punkter",
       play: "alle",
@@ -145,7 +145,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "myntglasset",
     title: "Myntglasset",
     theme: "Auksjoner + asymmetrisk informasjon",
-    summary: "Vi byr på et glass med mynter. Den som vinner, er ofte den som tok mest feil.",
+    summary: "Vi byr på et glass med mynter, og så handler vi bruktbiler uten å vite hva vi kjøper.",
     round1: {
       game: "Forseglet bud",
       play: "alle",
@@ -169,7 +169,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "handelen",
     title: "Handelen",
     theme: "BATNA + positiv sum",
-    summary: "Forhandling 1 mot 1. Hvem får mest, og hvorfor? Og når kan begge vinne?",
+    summary: "Forhandling 1 mot 1. Først om pris, så om pris og leveringstid samtidig.",
     round1: {
       game: "Del 100 kr",
       play: "1v1",
@@ -217,7 +217,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "gruppa-bestemmer",
     title: "Gruppa bestemmer",
     theme: "Kooperativ spillteori + sosiale valg",
-    summary: "Hvordan deler en gruppe gevinsten, og hvem vinner en avstemning? Svaret avhenger av reglene.",
+    summary: "Lag på tre deler en gevinst. Etterpå stemmer vi over lunsjsted.",
     round1: {
       game: "Konsortiet",
       play: "lag",
@@ -267,7 +267,7 @@ export const gameTemplates: GameTemplate[] = [
     id: "plattform",
     title: "Plattformkrigen",
     theme: "Nettverkseffekter",
-    summary: "To plattformer. Den beste vinner ikke alltid.",
+    summary: "To plattformer. Velg én og se hvor de andre havner.",
     round1: {
       game: "A eller B",
       play: "alle",

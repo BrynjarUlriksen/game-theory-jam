@@ -1,5 +1,8 @@
 export type Player = { id: string; name: string; fullName: string };
 
+/** Runs the evenings. Plays when the groups add up, else leads the game and sits out. */
+export const hostId = "brynjar";
+
 export const players: Player[] = [
   { id: "adrian", name: "Adrian", fullName: "Adrian Lind Bergersen" },
   { id: "anders", name: "Anders", fullName: "Anders Benjamin Grinde" },

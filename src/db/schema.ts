@@ -100,6 +100,8 @@ export const game = pgTable(
     rulesText: text("rules_text"),
     /** Reported scores: lowest score wins instead of highest. */
     lowerWins: boolean("lower_wins").notNull().default(false),
+    /** Who plays whom: player ids per group. Null = no split. */
+    groups: jsonb("groups").$type<string[][]>(),
     play: text("play"),
     medium: text("medium"),
     gameMasterId: text("game_master_id"),

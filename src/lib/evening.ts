@@ -47,3 +47,37 @@ export function parseScore(v: unknown): number | null {
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 }
+
+/** Default group size for a play format: pairs for 1 mot 1, teams of 3 for lag, everyone for the rest. */
+export function defaultGroupSize(play: string | null | undefined, n: number): number {
+  if (play === "1v1" || play === "rundbord") return 2;
+  if (play === "lag") return Math.max(2, Math.ceil(n / 2));
+  return n;
+}
+
+/**
+ * Random split into groups of `size`. Leftovers join the last groups one each,
+ * so 7 players in pairs gives 2 + 2 + 3, never someone alone.
+ */
+export function splitGroups(ids: string[], size: number, random: () => number = Math.random): string[][] {
+  const pool = [...ids];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  if (pool.length === 0) return [];
+  const s = Math.max(1, Math.min(size, pool.length));
+  const count = Math.max(1, Math.floor(pool.length / s));
+  const groups: string[][] = Array.from({ length: count }, (_, i) => pool.slice(i * s, i * s + s));
+  pool.slice(count * s).forEach((id, i) => groups[groups.length - 1 - (i % count)].push(id));
+  return groups;
+}
+
+/**
+ * Whether the host joins the groups. The host plays when that makes the groups even
+ * (or when everyone plays together); otherwise the host sits out as game master.
+ */
+export function hostPlays(othersCount: number, size: number, everyone: boolean): boolean {
+  if (everyone) return true;
+  return (othersCount + 1) % Math.max(1, size) === 0;
+}

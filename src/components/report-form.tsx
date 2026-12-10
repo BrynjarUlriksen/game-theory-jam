@@ -9,27 +9,31 @@ export function ReportForm({
   me,
   players,
   lowerWins,
+  group,
 }: {
   gameId: number;
   me: string;
   players: { id: string; name: string }[];
   lowerWins: boolean;
+  /** The reporter's group: rows start with the whole group, reporter first. */
+  group?: string[];
 }) {
   const [state, action, pending] = useActionState<ReportState, FormData>(reportScores.bind(null, gameId), {});
-  const [group, setGroup] = useState<string[]>([me]);
-  const others = players.filter((p) => !group.includes(p.id));
+  const start = [me, ...(group ?? []).filter((id) => id !== me)];
+  const [rows, setRows] = useState<string[]>(start);
+  const others = players.filter((p) => !rows.includes(p.id));
   const name = (id: string) => players.find((p) => p.id === id)?.name ?? id;
 
   return (
     <form
       action={async (f) => {
         await action(f);
-        setGroup([me]);
+        setRows(start);
       }}
       key={state.ok}
       className="flex flex-col gap-3"
     >
-      {group.map((id) => (
+      {rows.map((id) => (
         <label key={id} className="flex items-center gap-3 rounded-2xl bg-krem px-4 py-3">
           <span className="flex-1 text-lg font-semibold">{name(id)}</span>
           <input
@@ -40,7 +44,7 @@ export function ReportForm({
             className="input w-28 text-center text-xl"
           />
           {id !== me && (
-            <button type="button" onClick={() => setGroup(group.filter((x) => x !== id))} className="btn-outline btn-sm">
+            <button type="button" onClick={() => setRows(rows.filter((x) => x !== id))} className="btn-outline btn-sm">
               ✕
             </button>
           )}
@@ -49,7 +53,7 @@ export function ReportForm({
       {others.length > 0 && (
         <select
           value=""
-          onChange={(e) => e.target.value && setGroup([...group, e.target.value])}
+          onChange={(e) => e.target.value && setRows([...rows, e.target.value])}
           className="input"
         >
           <option value="">+ Legg til medspiller</option>

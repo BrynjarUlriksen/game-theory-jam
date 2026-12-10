@@ -5,15 +5,18 @@ import { saveAttendance, setCurrentAgendaItem, setGameStatus, stepMeeting } from
 import { AdminTitle } from "@/components/admin-ui";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FormatPills } from "@/components/format";
+import { GroupEditor } from "@/components/group-editor";
 import { Loading, StatusPill } from "@/components/ui";
 import { playerName, players } from "@/config/players";
 import { agendaFor, dayPoints, gamePoints, loadAll, roundGame, type GameWithData } from "@/lib/data";
-import { stepKinds, isStepKind } from "@/lib/evening";
+import { defaultGroupSize, stepKinds, isStepKind } from "@/lib/evening";
 
 // The one page Brynjar uses during an evening: Neste/Tilbake drive /skjerm,
 // attendance, live reports and results sit next to the current step.
 
-function GamePanel({ g }: { g: GameWithData }) {
+const names = Object.fromEntries(players.map((p) => [p.id, p.name]));
+
+function GamePanel({ g, presentCount }: { g: GameWithData; presentCount: number }) {
   const points = new Map(gamePoints(g).map((e) => [e.playerId, e.points]));
   const reports = [...new Set(g.scores.map((s) => s.reportId))];
   const reported = new Set(g.scores.map((s) => s.playerId));
@@ -33,6 +36,9 @@ function GamePanel({ g }: { g: GameWithData }) {
         </Link>
       </div>
       <FormatPills play={g.play} medium={g.medium} />
+      {g.kind === "kveld" && (
+        <GroupEditor gameId={g.id} groups={g.groups} names={names} defaultSize={defaultGroupSize(g.play, presentCount)} gameMasterId={g.gameMasterId} />
+      )}
       {g.participantIds.length > 0 && (
         <div className="text-sm font-semibold tabular-nums">
           Rapportert {g.participantIds.filter((p) => reported.has(p)).length} / {g.participantIds.length}
@@ -158,7 +164,7 @@ async function Evening({ searchParams }: { searchParams: Promise<Record<string, 
       <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
         <div className="flex flex-col gap-4">
           {games.map((g) => (
-            <GamePanel key={g.id} g={g} />
+            <GamePanel key={g.id} g={g} presentCount={present.size} />
           ))}
         </div>
 

@@ -39,6 +39,8 @@ async function Me() {
 
       {open.map((g) => {
         const mine = [...new Set(g.scores.filter((s) => s.reportedBy === me).map((s) => s.reportId))];
+        const groupIndex = g.groups?.findIndex((x) => x.includes(me)) ?? -1;
+        const myGroup = groupIndex >= 0 ? g.groups![groupIndex] : null;
         return (
           <section key={g.id} className="card flex flex-col gap-4">
             <div>
@@ -49,11 +51,18 @@ async function Me() {
               <FormatPills play={g.play} medium={g.medium} />
               {g.rulesText && <p className="mt-3 whitespace-pre-line text-sm">{g.rulesText}</p>}
             </div>
+            {myGroup && (
+              <div className="rounded-2xl bg-gull/60 px-4 py-3">
+                <div className="label">Gruppe {groupIndex + 1}</div>
+                <div className="text-lg font-semibold">{myGroup.map((id) => playerName(id)).join(" · ")}</div>
+              </div>
+            )}
             <ReportForm
               gameId={g.id}
               me={me}
               players={roster.map((p) => ({ id: p.id, name: p.name }))}
               lowerWins={g.lowerWins}
+              group={myGroup ?? undefined}
             />
             {mine.length > 0 && (
               <ul className="flex flex-col gap-1 text-sm">

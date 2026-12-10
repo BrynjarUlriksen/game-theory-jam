@@ -44,11 +44,12 @@ async function Home() {
       )}
 
       {openMellomspill.map((g) => (
-        <section key={g.id} className="rounded-[var(--radius-card)] bg-gull p-6">
+        <Link key={g.id} href="/meg" className="block rounded-[var(--radius-card)] bg-gull p-6 transition-transform hover:-translate-y-0.5">
           <span className="pill mb-2 bg-burgunder text-krem">Mellomspill</span>
           <h2 className="text-2xl font-semibold">{g.name}</h2>
           {g.rulesText && <p className="mt-2">{g.rulesText}</p>}
-        </section>
+          <span className="btn-dark btn-sm mt-4 inline-block">Send svar →</span>
+        </Link>
       ))}
 
       {anyPoints && (

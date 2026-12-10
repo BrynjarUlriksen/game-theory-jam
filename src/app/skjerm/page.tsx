@@ -1,7 +1,8 @@
 import { Suspense } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FormatPills } from "@/components/format";
-import { LeaderboardChart, LeaderboardTable } from "@/components/leaderboard";
+import { ScreenBoard } from "@/components/screen-board";
+import { formatDate } from "@/lib/format";
 import { Wordmark } from "@/components/site-chrome";
 import { TheoryMathBlock } from "@/components/theory-math";
 import { mathFor } from "@/config/theory-math";
@@ -42,6 +43,33 @@ async function JoinQr({ size = "h-56 w-56" }: { size?: string }) {
       <div className={`${size} rounded-3xl bg-lys-krem p-4`} dangerouslySetInnerHTML={{ __html: svg }} />
       <div className="text-xl font-semibold text-burgunder-50">{url.replace(/^https?:\/\//, "")}</div>
     </div>
+  );
+}
+
+/** Who plays whom. Sized so up to 6 groups fit beside the title. */
+function Groups({ groups, reported, gameMasterId }: { groups: string[][]; reported?: Set<string>; gameMasterId?: string | null }) {
+  return (
+    <>
+    {gameMasterId && <div className="text-2xl text-burgunder-50">Spilleder: {playerName(gameMasterId)}</div>}
+    <ol className={`grid gap-4 ${groups.length > 4 ? "grid-cols-3" : "grid-cols-2"}`}>
+      {groups.map((g, i) => (
+        <li key={i} className="rounded-3xl bg-lys-krem p-5">
+          <div className="mb-2 text-xl font-semibold tracking-widest text-korall uppercase">Gruppe {i + 1}</div>
+          <ul className="flex flex-col gap-1">
+            {g.map((id) => (
+              <li
+                key={id}
+                className={`font-serif text-3xl font-semibold ${reported && !reported.has(id) ? "opacity-40" : ""}`}
+              >
+                {playerName(id)}
+                {reported?.has(id) && <span className="ml-2 text-emerald-600">✓</span>}
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ol>
+    </>
   );
 }
 
@@ -113,6 +141,7 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
           {(item.body ?? game?.rulesText) && (
             <p className="max-w-5xl text-4xl leading-snug whitespace-pre-line">{item.body ?? game?.rulesText}</p>
           )}
+          {game?.groups && <Groups groups={game.groups} gameMasterId={game.gameMasterId} />}
         </Big>
       );
 
@@ -123,7 +152,14 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
         <div className="grid grid-cols-[1fr_auto] items-start gap-16">
           <Big kicker={`Spill · runde ${item.round ?? ""}`} title={game?.name ?? item.title}>
             <FormatPills play={item.play ?? game?.play} medium={item.medium ?? game?.medium} large />
-            {players.length > 0 && (
+            {game?.groups ? (
+              <>
+                <div className="text-3xl font-semibold tabular-nums">
+                  Rapportert: {players.filter((p) => reported.has(p)).length} / {players.length}
+                </div>
+                <Groups groups={game.groups} reported={reported} gameMasterId={game.gameMasterId} />
+              </>
+            ) : players.length > 0 && (
               <>
                 <div className="text-3xl font-semibold tabular-nums">
                   Rapportert: {players.filter((p) => reported.has(p)).length} / {players.length}
@@ -195,14 +231,10 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
     }
 
     case "ledertavle": {
-      const board = await getLeaderboard();
       return (
-        <div className="grid gap-8 xl:grid-cols-[3fr_2fr]">
-          <LeaderboardTable board={board} large />
-          <div className="card self-start p-6">
-            <LeaderboardChart board={board} large />
-          </div>
-        </div>
+        <Big kicker="Sesongen" title="Ledertavle">
+          <ScreenBoard board={await getLeaderboard()} />
+        </Big>
       );
     }
 
@@ -233,13 +265,26 @@ async function Screen() {
     );
   }
 
+  // Between meetings: the next meeting, plus the season table once anyone has points.
   const board = await getLeaderboard();
+  const upcoming = data.meetings.find((x) => x.status === "planlagt");
+  const started = board.rows.some((r) => r.totalt !== 0);
   return (
-    <div className="grid gap-8 xl:grid-cols-[3fr_2fr]">
-      <LeaderboardTable board={board} large />
-      <div className="card self-start p-6">
-        <LeaderboardChart board={board} large />
-      </div>
+    <div className={`flex flex-col gap-14 ${started ? "" : "min-h-[70vh] justify-center"}`}>
+      {upcoming && (
+        <div className="grid grid-cols-[1fr_auto] items-center gap-16">
+          <Big kicker={`Neste · #${upcoming.number}`} title={upcoming.title}>
+            {(upcoming.date || upcoming.location) && (
+              <div className="text-3xl text-burgunder-50">
+                {[upcoming.date && formatDate(upcoming.date), upcoming.location].filter(Boolean).join(" · ")}
+              </div>
+            )}
+            {upcoming.theme && <div className="text-3xl">{upcoming.theme}</div>}
+          </Big>
+          <JoinQr size="h-48 w-48" />
+        </div>
+      )}
+      {started && <ScreenBoard board={board} />}
     </div>
   );
 }

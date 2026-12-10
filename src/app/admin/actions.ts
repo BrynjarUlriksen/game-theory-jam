@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import * as t from "@/db/schema";
-import { getPlayer, playerIds } from "@/config/players";
+import { getPlayer, hostId, playerIds } from "@/config/players";
 import { agendaFromTemplate, gamesFromTemplate, getTemplate, media, meetingInfoFromTemplate, mellomspillTemplates, plays } from "@/config/games";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
@@ -412,5 +412,73 @@ export async function ensurePins() {
     .values(playerIds.map((playerId) => ({ playerId, pin: String(100 + randomInt(900)) })))
     .onConflictDoNothing();
   await audit("pin.ensure", {});
+  refresh();
+}
+
+/* ---------- Groups ---------- */
+
+/** Present players for the game's meeting; falls back to the game's participants. */
+async function groupPool(g: t.Game) {
+  if (g.meetingId) {
+    const present = await db
+      .select({ playerId: t.meetingPlayer.playerId })
+      .from(t.meetingPlayer)
+      .where(and(eq(t.meetingPlayer.meetingId, g.meetingId), eq(t.meetingPlayer.present, true)));
+    if (present.length) return present.map((x) => x.playerId).filter((id) => id !== g.gameMasterId);
+  }
+  const gp = await db.select().from(t.gamePlayer).where(eq(t.gamePlayer.gameId, g.id));
+  return gp.map((x) => x.playerId).filter((id) => id !== g.gameMasterId);
+}
+
+/**
+ * Random groups of `size` from the players who are present. Also sets who plays the game.
+ * The host joins when that makes the groups even; otherwise the host is game master and sits out.
+ */
+export async function shuffleGroups(gameId: number, f: FormData) {
+  await requireAdmin();
+  const { hostPlays, splitGroups } = await import("@/lib/evening");
+  const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
+  if (!g) throw new Error("Spillet finnes ikke");
+  const size = Math.max(1, Number(f.get("size")) || 2);
+  const present = await groupPool({ ...g, gameMasterId: null });
+  // Another player set as game master by hand keeps that role; the host rule only applies otherwise.
+  const otherMaster = g.gameMasterId && g.gameMasterId !== hostId ? g.gameMasterId : null;
+  const others = present.filter((id) => id !== hostId && id !== otherMaster);
+  const hostHere = present.includes(hostId) && !otherMaster;
+  const everyone = size >= others.length + (hostHere ? 1 : 0);
+  const hostIn = hostHere && hostPlays(others.length, size, everyone);
+  const pool = hostIn ? [...others, hostId] : others;
+  const gameMasterId = otherMaster ?? (hostHere && !hostIn ? hostId : null);
+  const groups = splitGroups(pool, size);
+  await db.transaction(async (tx) => {
+    await tx.update(t.game).set({ groups, gameMasterId }).where(eq(t.game.id, gameId));
+    if (pool.length) {
+      await tx.delete(t.gamePlayer).where(eq(t.gamePlayer.gameId, gameId));
+      await tx.insert(t.gamePlayer).values(pool.map((playerId) => ({ gameId, playerId })));
+    }
+  });
+  await audit("game.groups", { gameId, groups });
+  refresh();
+}
+
+/** Moves one player to another group (index), or to a new group (index = length). */
+export async function movePlayerToGroup(gameId: number, playerId: string, f: FormData) {
+  await requireAdmin();
+  const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
+  if (!g?.groups) return;
+  const to = Number(f.get("to"));
+  const groups = g.groups.map((x) => x.filter((id) => id !== playerId));
+  if (to >= groups.length) groups.push([playerId]);
+  else groups[to].push(playerId);
+  const cleaned = groups.filter((x) => x.length > 0);
+  await db.update(t.game).set({ groups: cleaned }).where(eq(t.game.id, gameId));
+  await audit("game.groups", { gameId, groups: cleaned });
+  refresh();
+}
+
+export async function clearGroups(gameId: number) {
+  await requireAdmin();
+  await db.update(t.game).set({ groups: null }).where(eq(t.game.id, gameId));
+  await audit("game.groups", { gameId, groups: null });
   refresh();
 }
