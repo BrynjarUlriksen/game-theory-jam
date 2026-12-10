@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { agendaFromTemplate, gameTemplates } from "@/config/games";
-import { defaultGroupSize, hostPlays, moveStep, parseScore, placementsFromScores, splitGroups } from "./evening";
+import { defaultGroupSize, hostPlays, moveStep, parseScore, placementsByRule, placementsFromScores, snitt34Target, splitGroups } from "./evening";
 
 describe("evening steps", () => {
   const items = agendaFromTemplate(gameTemplates[0]).map((a, i) => ({ ...a, id: i + 10 }));
@@ -113,5 +113,35 @@ describe("host", () => {
 
   it("always plays when everyone plays together", () => {
     expect(hostPlays(8, 9, true)).toBe(true);
+  });
+});
+
+describe("3/4 av snittet", () => {
+  it("closest to 3/4 of the mean wins, not the highest", () => {
+    // mean 400, target 300
+    const p = placementsByRule("snitt34", [
+      { playerId: "a", score: 1000 },
+      { playerId: "b", score: 300 },
+      { playerId: "c", score: 200 },
+      { playerId: "d", score: 100 },
+    ]);
+    expect(snitt34Target([1000, 300, 200, 100])).toBe(300);
+    expect(p.map((x) => [x.playerId, x.placement])).toEqual([
+      ["b", 1],
+      ["c", 2],
+      ["d", 3],
+      ["a", 4],
+    ]);
+  });
+
+  it("equal distance shares the win (Den/de)", () => {
+    // mean 200, target 150: 100 and 200 are both 50 away
+    const p = placementsByRule("snitt34", [
+      { playerId: "a", score: 100 },
+      { playerId: "b", score: 200 },
+      { playerId: "c", score: 300 },
+    ]);
+    expect(p.filter((x) => x.placement === 1).map((x) => x.playerId)).toEqual(["a", "b"]);
+    expect(p.find((x) => x.playerId === "c")!.placement).toBe(3);
   });
 });
