@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gtj
+      POSTGRES_PASSWORD: gtj
+      POSTGRES_DB: gtj
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - gtj-pg:/var/lib/postgresql/data
+
+volumes:
+  gtj-pg:
