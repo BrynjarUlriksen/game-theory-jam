@@ -81,3 +81,32 @@ export function hostPlays(othersCount: number, size: number, everyone: boolean):
   if (everyone) return true;
   return (othersCount + 1) % Math.max(1, size) === 0;
 }
+
+/** Ranking rules for reported answers. Null rule = highest (or lowest) score wins. */
+export const scoreRules = {
+  snitt34: { label: "Nærmest 3/4 av snittet", min: 0, max: 1000 },
+} as const;
+export type ScoreRule = keyof typeof scoreRules;
+export const isScoreRule = (v: unknown): v is ScoreRule => typeof v === "string" && v in scoreRules;
+
+/** 3/4 of the mean of all answers; null with no answers. */
+export function snitt34Target(answers: number[]): number | null {
+  if (answers.length === 0) return null;
+  return (0.75 * answers.reduce((a, b) => a + b, 0)) / answers.length;
+}
+
+/**
+ * Placements for a rule-based game. One answer per player (the caller passes the latest).
+ * snitt34: closest to 3/4 of the mean is 1st; equal distance shares the placement.
+ */
+export function placementsByRule(
+  rule: ScoreRule,
+  answers: { playerId: string; score: number }[],
+): { playerId: string; placement: number; score: number }[] {
+  const target = snitt34Target(answers.map((a) => a.score)) ?? 0;
+  // Rounded so float noise does not split a real tie.
+  const dist = (x: number) => Math.round(Math.abs(x - target) * 1e6);
+  return answers
+    .map((a) => ({ ...a, placement: 1 + answers.filter((o) => dist(o.score) < dist(a.score)).length }))
+    .sort((a, b) => a.placement - b.placement || a.playerId.localeCompare(b.playerId));
+}

@@ -9,6 +9,7 @@ import { getPlayer, hostId, playerIds } from "@/config/players";
 import { agendaFromTemplate, gamesFromTemplate, getTemplate, media, meetingInfoFromTemplate, mellomspillTemplates, plays } from "@/config/games";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
+import { syncResults } from "@/lib/results";
 
 // Every admin write: requireAdmin() first, audit() after.
 
@@ -304,13 +305,18 @@ async function goToStep(meetingId: number, itemId: number | null) {
         if (present.length) await db.insert(t.gamePlayer).values(present.map((x) => ({ gameId: g.id, playerId: x.playerId })));
       }
     }
-    if (g && item.kind === "resultat") await db.update(t.game).set({ status: "ferdig" }).where(eq(t.game.id, g.id));
+    if (g && item.kind === "resultat") {
+      await db.update(t.game).set({ status: "ferdig" }).where(eq(t.game.id, g.id));
+      await syncResults(g.id);
+    }
   }
   if (item?.kind === "mellomspill") {
-    await db
+    const closed = await db
       .update(t.game)
       .set({ status: "ferdig" })
-      .where(and(eq(t.game.kind, "mellomspill"), eq(t.game.beforeMeetingNumber, m.number)));
+      .where(and(eq(t.game.kind, "mellomspill"), eq(t.game.beforeMeetingNumber, m.number)))
+      .returning({ id: t.game.id });
+    for (const c of closed) await syncResults(c.id);
   }
   await audit("agenda.current", { meetingId, itemId, kind: item?.kind });
 }
@@ -339,6 +345,7 @@ export async function stepMeeting(meetingId: number, dir: 1 | -1) {
 export async function setGameStatus(gameId: number, status: "planlagt" | "aapen" | "ferdig") {
   await requireAdmin();
   await db.update(t.game).set({ status }).where(eq(t.game.id, gameId));
+  await syncResults(gameId);
   await audit("game.status", { gameId, status });
   refresh();
 }

@@ -10,6 +10,8 @@ export function ReportForm({
   players,
   lowerWins,
   group,
+  solo,
+  label,
 }: {
   gameId: number;
   me: string;
@@ -17,9 +19,13 @@ export function ReportForm({
   lowerWins: boolean;
   /** The reporter's group: rows start with the whole group, reporter first. */
   group?: string[];
+  /** Own answer only, no teammates (secret-answer games). */
+  solo?: boolean;
+  /** Replaces the "Høyest vinner" line. */
+  label?: string;
 }) {
   const [state, action, pending] = useActionState<ReportState, FormData>(reportScores.bind(null, gameId), {});
-  const start = [me, ...(group ?? []).filter((id) => id !== me)];
+  const start = solo ? [me] : [me, ...(group ?? []).filter((id) => id !== me)];
   const [rows, setRows] = useState<string[]>(start);
   const others = players.filter((p) => !rows.includes(p.id));
   const name = (id: string) => players.find((p) => p.id === id)?.name ?? id;
@@ -40,7 +46,7 @@ export function ReportForm({
             name={`score:${id}`}
             inputMode="decimal"
             autoComplete="off"
-            placeholder="Poeng"
+            placeholder={solo ? "Svar" : "Poeng"}
             className="input w-28 text-center text-xl"
           />
           {id !== me && (
@@ -50,7 +56,7 @@ export function ReportForm({
           )}
         </label>
       ))}
-      {others.length > 0 && (
+      {!solo && others.length > 0 && (
         <select
           value=""
           onChange={(e) => e.target.value && setRows([...rows, e.target.value])}
@@ -64,7 +70,7 @@ export function ReportForm({
           ))}
         </select>
       )}
-      <p className="text-xs text-burgunder-50">{lowerWins ? "Lavest vinner" : "Høyest vinner"}</p>
+      <p className="text-xs text-burgunder-50">{label ?? (lowerWins ? "Lavest vinner" : "Høyest vinner")}</p>
       {state.error && <p className="font-medium text-korall">{state.error}</p>}
       {state.ok && <p className="font-medium text-emerald-700">{state.ok}</p>}
       <button className="btn-primary py-3 text-lg" disabled={pending}>

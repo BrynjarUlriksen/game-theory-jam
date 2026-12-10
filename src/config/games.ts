@@ -345,6 +345,8 @@ export type MellomspillTemplate = {
   theory: string;
   /** Played before this meeting. Null = reserve. */
   before: number | null;
+  /** How answers are ranked; null = highest score wins. */
+  scoreRule?: "snitt34";
 };
 
 /** Between-meeting games: all play at the same time in the app. Each warms up the next evening's theme. */
@@ -352,6 +354,7 @@ export const mellomspillTemplates: MellomspillTemplate[] = [
   {
     name: "3/4 av snittet (0–1000)",
     rules: "Velg et tall fra 0 til 1000. Den/de som kommer nærmest 3/4 av snittet, vinner.",
+    scoreRule: "snitt34",
     principle: "Iterert eliminering",
     theory: "Over 750 kan aldri vinne. Da kan ikke over 562 vinne, og så videre. Eneste Nash-likevekt er 0. Snittet sier hvor mange steg gruppa faktisk tenker.",
     before: 1,

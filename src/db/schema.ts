@@ -100,6 +100,8 @@ export const game = pgTable(
     rulesText: text("rules_text"),
     /** Reported scores: lowest score wins instead of highest. */
     lowerWins: boolean("lower_wins").notNull().default(false),
+    /** How reported answers become placements, see lib/evening.ts scoreRules. Null = sum of scores. */
+    scoreRule: text("score_rule"),
     /** Who plays whom: player ids per group. Null = no split. */
     groups: jsonb("groups").$type<string[][]>(),
     play: text("play"),

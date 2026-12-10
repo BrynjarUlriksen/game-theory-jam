@@ -1,0 +1,1 @@
+ALTER TABLE "game" ADD COLUMN "score_rule" text;

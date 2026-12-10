@@ -11,7 +11,8 @@ import { getPlayer } from "@/config/players";
 import { audit } from "@/lib/audit";
 import { currentPlayer, requirePlayer, verifyPlayerPin } from "@/lib/auth";
 import { COOKIE_MAX_AGE, PLAYER_COOKIE, SITE_COOKIE, makePlayerToken, makeToken, safeNext } from "@/lib/auth-token";
-import { parseScore, placementsFromScores } from "@/lib/evening";
+import { isScoreRule, parseScore, scoreRules } from "@/lib/evening";
+import { syncResults } from "@/lib/results";
 
 export type PlayerLoginState = { error?: string };
 export type ReportState = { error?: string; ok?: string };
@@ -40,30 +41,6 @@ export async function leavePlayer() {
   redirect("/meg/inn");
 }
 
-/** Recomputes a game's results from all reported scores. Players without a score keep no result. */
-async function syncResults(gameId: number) {
-  const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
-  if (!g) return;
-  const rows = await db.select().from(t.gameScore).where(eq(t.gameScore.gameId, gameId));
-  const totals = new Map<string, number>();
-  for (const r of rows) totals.set(r.playerId, (totals.get(r.playerId) ?? 0) + r.score);
-  const placed = placementsFromScores(
-    [...totals].map(([playerId, score]) => ({ playerId, score })),
-    g.lowerWins,
-  );
-  await db.transaction(async (tx) => {
-    await tx.delete(t.result).where(eq(t.result.gameId, gameId));
-    if (placed.length) {
-      await tx
-        .insert(t.result)
-        .values(placed.map((p) => ({ gameId, playerId: p.playerId, placement: p.placement, rawValue: String(p.score) })));
-      await tx
-        .insert(t.gamePlayer)
-        .values(placed.map((p) => ({ gameId, playerId: p.playerId })))
-        .onConflictDoNothing();
-    }
-  });
-}
 
 /**
  * A player reports scores for one game: their own, or a whole pair/group at once.
@@ -85,6 +62,15 @@ export async function reportScores(gameId: number, _: ReportState, f: FormData):
     rows.push({ playerId, score });
   }
   if (rows.length === 0) return { error: "Fyll inn minst én poengsum." };
+
+  // Rule games: one secret answer per player, own answer only; a new answer replaces the old one.
+  if (isScoreRule(g.scoreRule)) {
+    const { min, max } = scoreRules[g.scoreRule];
+    const mine = rows.filter((r) => r.playerId === me);
+    if (mine.length !== 1 || rows.length !== 1) return { error: "Send bare ditt eget svar." };
+    if (mine[0].score < min || mine[0].score > max) return { error: `Velg et tall fra ${min} til ${max}.` };
+    await db.delete(t.gameScore).where(and(eq(t.gameScore.gameId, gameId), eq(t.gameScore.playerId, me)));
+  }
 
   const reportId = randomUUID();
   await db.insert(t.gameScore).values(rows.map((r) => ({ gameId, ...r, reportId, reportedBy: me })));

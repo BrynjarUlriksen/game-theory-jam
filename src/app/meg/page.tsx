@@ -9,6 +9,7 @@ import { Loading } from "@/components/ui";
 import { playerName, players } from "@/config/players";
 import { currentPlayer } from "@/lib/auth";
 import { dayPoints, liveMeeting, loadAll } from "@/lib/data";
+import { isScoreRule, scoreRules } from "@/lib/evening";
 
 export const metadata = { title: "Meg | Game Theory Jam" };
 
@@ -63,6 +64,8 @@ async function Me() {
               players={roster.map((p) => ({ id: p.id, name: p.name }))}
               lowerWins={g.lowerWins}
               group={myGroup ?? undefined}
+              solo={isScoreRule(g.scoreRule)}
+              label={isScoreRule(g.scoreRule) ? scoreRules[g.scoreRule].label : undefined}
             />
             {mine.length > 0 && (
               <ul className="flex flex-col gap-1 text-sm">
@@ -70,7 +73,9 @@ async function Me() {
                   const rows = g.scores.filter((s) => s.reportId === rid);
                   return (
                     <li key={rid} className="flex items-center justify-between gap-2 rounded-xl bg-krem px-3 py-2">
-                      <span>{rows.map((r) => `${playerName(r.playerId)} ${r.score}`).join(" · ")}</span>
+                      <span>
+                        {isScoreRule(g.scoreRule) ? `Ditt svar: ${rows[0].score}` : rows.map((r) => `${playerName(r.playerId)} ${r.score}`).join(" · ")}
+                      </span>
                       <form action={deleteReport.bind(null, g.id, rid, false)}>
                         <button className="btn-outline btn-sm">Angre</button>
                       </form>

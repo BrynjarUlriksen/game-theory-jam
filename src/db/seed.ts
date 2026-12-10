@@ -48,6 +48,7 @@ async function main() {
           medium: "app",
           beforeMeetingNumber: x.before,
           rulesText: x.rules,
+          scoreRule: x.scoreRule ?? null,
         })),
     );
     await tx.insert(auditLog).values({ action: "seed", details: { meetings: rows.length } });
