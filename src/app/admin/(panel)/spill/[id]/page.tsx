@@ -1,20 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { deleteGame, fillGameFromAttendance, saveResults, updateGame } from "@/app/admin/actions";
+import { chooseFood, saveFoodMenu, deleteGame, fillGameFromAttendance, saveResults, updateGame } from "@/app/admin/actions";
 import { AdminTitle, DangerButton } from "@/components/admin-ui";
 import { GameResults } from "@/components/game-results";
 import { FormatSelects } from "@/components/format";
 import { Loading } from "@/components/ui";
-import { players } from "@/config/players";
+import { players, playerName } from "@/config/players";
+import { mellomspillTemplates } from "@/config/games";
 import { loadAll } from "@/lib/data";
-
-// datetime-local wants local wall time without zone.
-function toLocalInput(d: Date | null) {
-  if (!d) return "";
-  const off = d.getTimezoneOffset() * 60_000;
-  return new Date(d.getTime() - off).toISOString().slice(0, 16);
-}
 
 async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params"] }) {
   const { id } = await params;
@@ -37,6 +31,19 @@ async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params
       </AdminTitle>
 
       <div className="flex flex-col gap-6">
+        {g.scoreRule === "matvalg" && g.status === "planlagt" && <form action={saveFoodMenu.bind(null, g.id)} className="card">
+          <label>Meny (én matrett per linje)<textarea required name="menu" defaultValue={g.foodOptions?.join("\n")} className="input" /></label>
+          <button className="btn-outline btn-sm">Lagre meny</button>
+        </form>}
+        {g.food && <section className="card"><h2>Matvalg</h2>
+          {g.food.tally.map(r => <p key={r.food}>{r.food}: {r.votes}</p>)}
+          {g.food.top.length > 0 && <form action={chooseFood.bind(null, g.id)}>
+            <label>Bestilling<select name="food" defaultValue={g.orderedFood ?? g.food.top[0]} className="input">
+              {g.food.top.map(f => <option key={f}>{f}</option>)}
+            </select></label><button className="btn-outline btn-sm">Bekreft bestilling</button>
+          </form>}
+          {g.orderedFood && <p>Bestilt: {g.orderedFood}</p>}
+        </section>}
         <section className="card">
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <h2 className="text-xl font-semibold">Spillere og plasseringer</h2>
@@ -46,6 +53,48 @@ async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params
               </form>
             )}
           </div>
+          {isMellomspill ? (
+            <div className="w-full">
+              <div className="mb-3 text-sm text-burgunder-50">{g.scoreRule === "matvalg" ? g.foodRespondents.length : g.scores.length} svar · {g.results.length} rangert</div>
+              {g.scoreRule === "matvalg" && g.foodRespondents.map(id => <p key={id}>{playerName(id)}</p>)}
+              {g.scores.length > 0 && (
+                <ul className="text-sm">
+                  {[...new Set(g.scores.map((s) => s.playerId))].map((playerId) => {
+                    const score = g.scores.filter((s) => s.playerId === playerId).at(-1)?.score;
+                    return (
+                      <li key={playerId} className="flex justify-between border-b border-krem py-1">
+                        <span>{playerName(playerId)}</span>
+                        {score != null && <span>{g.scoreRule === "rps" ? ["Stein", "Saks", "Papir"][score] : score}</span>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {g.status === "ferdig" && g.theory && (
+                <div className="mt-4 rounded-xl bg-gull/60 p-4">
+                  <h3 className="mb-2 font-semibold">Fasit og teori</h3>
+                  <p className="whitespace-pre-line text-sm">{g.theory}</p>
+                  {g.scoreRule === "brier" && g.outcome === null && (
+                    <form action={updateGame.bind(null, g.id)} className="mt-3 flex items-end gap-2">
+                      <input type="hidden" name="name" value={g.name} />
+                      <input type="hidden" name="order" value={g.order} />
+                      <input type="hidden" name="status" value={g.status} />
+                      <input type="hidden" name="mode" value={g.mode} />
+                      <input type="hidden" name="beforeMeetingNumber" value={g.beforeMeetingNumber ?? ""} />
+                      <input type="hidden" name="rulesText" value={g.rulesText ?? ""} />
+                      <input type="hidden" name="theory" value={g.theory} />
+                      <select name="outcome" className="input" defaultValue="">
+                        <option value="" disabled>Hva ble fasiten?</option>
+                        <option value="true">Ja</option>
+                        <option value="false">Nei</option>
+                      </select>
+                      <button className="btn-dark">Lagre fasit</button>
+                    </form>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
           <form action={saveResults.bind(null, g.id)} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               {players.map((p) => {
@@ -89,6 +138,7 @@ async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params
               <button className="btn-dark">Lagre resultater</button>
             </div>
           </form>
+          )}
         </section>
 
         <section>
@@ -109,7 +159,7 @@ async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params
             </label>
             <label>
               <span className="label">Status</span>
-              <select name="status" defaultValue={g.status} className="input">
+              <select name="status" disabled={g.scoreRule === "matvalg"} defaultValue={g.status} className="input">
                 <option value="planlagt">Planlagt</option>
                 <option value="aapen">Åpen</option>
                 <option value="ferdig">Ferdig</option>
@@ -126,17 +176,17 @@ async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params
             {isMellomspill ? (
               <>
                 <label>
+                  <span className="label">Mal</span>
+                  <select name="template" disabled={g.scoreRule === "matvalg"} className="input" defaultValue="">
+                    <option value="">Behold egne verdier</option>
+                    {mellomspillTemplates.filter(t => t.scoreRule !== "matvalg").map((template) => (
+                      <option key={template.name} value={template.name}>{template.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
                   <span className="label">Før møte nr.</span>
                   <input name="beforeMeetingNumber" type="number" min={1} defaultValue={g.beforeMeetingNumber ?? ""} className="input" />
-                </label>
-                <span />
-                <label>
-                  <span className="label">Åpner</span>
-                  <input name="opensAt" type="datetime-local" defaultValue={toLocalInput(g.opensAt)} className="input" />
-                </label>
-                <label>
-                  <span className="label">Stenger</span>
-                  <input name="closesAt" type="datetime-local" defaultValue={toLocalInput(g.closesAt)} className="input" />
                 </label>
               </>
             ) : (

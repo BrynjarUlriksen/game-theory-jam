@@ -84,29 +84,194 @@ export function hostPlays(othersCount: number, size: number, everyone: boolean):
 
 /** Ranking rules for reported answers. Null rule = highest (or lowest) score wins. */
 export const scoreRules = {
-  snitt34: { label: "Nærmest 3/4 av snittet", min: 0, max: 1000 },
+  highest: {
+    label: "Tall, høyest vinner",
+    input: { type: "number", min: 0, max: 1000000, step: 1 },
+  },
+  snitt34: {
+    label: "Nærmest 3/4 av snittet",
+    input: { type: "number", min: 0, max: 1000, step: 1 },
+  },
+  traveler: {
+    label: "Krav, 2–100",
+    input: { type: "number", min: 2, max: 100, step: 1 },
+  },
+  centipede: {
+    label: "Stopp i runde, 1–10",
+    input: { type: "number", min: 1, max: 10, step: 1 },
+  },
+  rps: {
+    label: "Trekk",
+    input: { type: "choice", options: [{ value: 0, label: "Stein" }, { value: 1, label: "Saks" }, { value: 2, label: "Papir" }] },
+  },
+  allPay: {
+    label: "Bud, 0–100",
+    input: { type: "number", min: 0, max: 100, step: 1 },
+  },
+  nashDemand: {
+    label: "Krav av 100",
+    input: { type: "number", min: 0, max: 100, step: 1 },
+  },
+  tullock: {
+    label: "Innsats i timer, 0–10",
+    input: { type: "number", min: 0, max: 10, step: 0.5 },
+  },
+  pizza: {
+    label: "Velg pizza",
+    input: { type: "choice", options: [{ value: 1, label: "Pizza 1" }, { value: 2, label: "Pizza 2" }, { value: 3, label: "Pizza 3" }, { value: 4, label: "Pizza 4" }] },
+  },
+  stagHunt: {
+    label: "Valg",
+    input: { type: "choice", options: [{ value: 1, label: "Hjort" }, { value: 0, label: "Hare" }] },
+  },
+  hotelling: {
+    label: "Plassering, 0–100",
+    input: { type: "number", min: 0, max: 100, step: 1 },
+  },
+  brier: {
+    label: "Sannsynlighet i prosent",
+    input: { type: "number", min: 0, max: 100, step: 1 },
+  },
+  pub: {
+    label: "Valg",
+    input: { type: "choice", options: [{ value: 1, label: "Gå" }, { value: 0, label: "Bli hjemme" }] },
+  },
+  lowestUnique: {
+    label: "Positivt heltall",
+    input: { type: "number", min: 1, max: 1000, step: 1 },
+  },
 } as const;
 export type ScoreRule = keyof typeof scoreRules;
-export const isScoreRule = (v: unknown): v is ScoreRule => typeof v === "string" && v in scoreRules;
+export type ScoreRuleInput = (typeof scoreRules)[ScoreRule]["input"];
+export const isScoreRule = (v: unknown): v is ScoreRule => typeof v === "string" && Object.hasOwn(scoreRules, v);
+
+/**
+ * Rank one private answer per player after the game closes.
+ * Some games compare every answer against every other answer.
+ */
+export function placementsByRule(
+  rule: ScoreRule,
+  answers: { playerId: string; score: number; outcome?: boolean | null }[],
+): { playerId: string; placement: number; score: number }[] {
+  if (answers.length < 2) return [];
+  const payoffs = new Map<string, number>();
+  const sumAgainstOthers = (playerIndex: number, payoff: (mine: number, other: number) => number) =>
+    answers.reduce((sum, other, otherIndex) => otherIndex === playerIndex ? sum : sum + payoff(answers[playerIndex].score, other.score), 0);
+
+  switch (rule) {
+    case "snitt34": {
+      const target = snitt34Target(answers.map((x) => x.score)) ?? 0;
+      for (const x of answers) payoffs.set(x.playerId, -Math.round(Math.abs(x.score - target) * 1e6));
+      break;
+    }
+    case "highest":
+      for (const x of answers) payoffs.set(x.playerId, x.score);
+      break;
+    case "traveler": {
+      for (let i = 0; i < answers.length; i++) {
+        const x = answers[i];
+        const others = answers.filter((_, j) => i !== j);
+        const total = others.reduce((sum, other) => {
+          if (x.score === other.score) return sum + x.score;
+          return sum + (x.score < other.score ? x.score + 2 : other.score - 2);
+        }, 0);
+        payoffs.set(x.playerId, total);
+      }
+      break;
+    }
+    case "centipede": {
+      const totals = new Map<string, number>();
+      answers.forEach((x, i) => totals.set(x.playerId, sumAgainstOthers(i, (a, b) => a < b ? 0.75 * 2 ** a : a > b ? 0.25 * 2 ** b : 0.25 * 2 ** a)));
+      for (const [playerId, score] of totals) payoffs.set(playerId, score);
+      break;
+    }
+    case "rps": {
+      const totals = new Map<string, number>();
+      answers.forEach((x, i) => totals.set(x.playerId, sumAgainstOthers(i, (a, b) => Number((a - b + 3) % 3 === 2))));
+      for (const [playerId, score] of totals) payoffs.set(playerId, score);
+      break;
+    }
+    case "allPay": {
+      const highest = Math.max(...answers.map((x) => x.score));
+      const winners = answers.filter((x) => x.score === highest).length;
+      for (const x of answers) payoffs.set(x.playerId, (x.score === highest ? 100 / winners : 0) - x.score);
+      break;
+    }
+    case "nashDemand": {
+      const totals = new Map<string, number>();
+      answers.forEach((x, i) => totals.set(x.playerId, sumAgainstOthers(i, (a, b) => a + b <= 100 ? a : 0)));
+      for (const [playerId, score] of totals) payoffs.set(playerId, score);
+      break;
+    }
+    case "tullock": {
+      const totalEffort = answers.reduce((sum, x) => sum + x.score, 0);
+      for (const x of answers) payoffs.set(x.playerId, totalEffort === 0 ? 0 : (20 * x.score) / totalEffort - x.score);
+      break;
+    }
+    case "pizza": {
+    const sums = new Map<number, number>();
+    const counts = new Map<number, number>();
+    for (const x of answers) {
+      sums.set(x.score, (sums.get(x.score) ?? 0) + x.score);
+      counts.set(x.score, (counts.get(x.score) ?? 0) + 1);
+    }
+    for (const x of answers) payoffs.set(x.playerId, (sums.get(x.score) ?? 0) / (counts.get(x.score) ?? 1));
+      break;
+    }
+    case "stagHunt": {
+      const deer = answers.filter((x) => x.score === 1).length;
+      const threshold = answers.length / 2;
+      for (const x of answers) payoffs.set(x.playerId, x.score === 1 ? (deer >= threshold ? 3 : 0) : 1);
+      break;
+    }
+    case "hotelling": {
+      const positions = [...new Set(answers.map((x) => x.score))].sort((a, b) => a - b);
+      const marketShare = new Map<number, number>();
+      positions.forEach((position, i) => {
+        const left = i === 0 ? 0 : (positions[i - 1] + position) / 2;
+        const right = i === positions.length - 1 ? 100 : (position + positions[i + 1]) / 2;
+        marketShare.set(position, right - left);
+      });
+      const atPosition = new Map<number, number>();
+      for (const x of answers) atPosition.set(x.score, (atPosition.get(x.score) ?? 0) + 1);
+      for (const x of answers) payoffs.set(x.playerId, (marketShare.get(x.score) ?? 0) / (atPosition.get(x.score) ?? 1));
+      break;
+    }
+    case "brier": {
+      for (const x of answers) {
+        const outcome = x.outcome === true ? 1 : x.outcome === false ? 0 : 1 - (5 / 6) ** 4;
+        payoffs.set(x.playerId, -((x.score / 100 - outcome) ** 2));
+      }
+      break;
+    }
+    case "pub": {
+      const going = answers.filter((x) => x.score === 1).length;
+      for (const x of answers) payoffs.set(x.playerId, x.score === 1 ? (going / answers.length < 0.6 ? 2 : 0) : 1);
+      break;
+    }
+    case "lowestUnique": {
+      const counts = new Map<number, number>();
+      for (const x of answers) counts.set(x.score, (counts.get(x.score) ?? 0) + 1);
+      const unique = answers.filter((x) => counts.get(x.score) === 1);
+      if (unique.length === 0) {
+        for (const x of answers) payoffs.set(x.playerId, 0);
+      } else {
+        for (const x of answers) payoffs.set(x.playerId, counts.get(x.score) === 1 ? -x.score : -Infinity);
+      }
+      break;
+    }
+  }
+
+  return answers
+    .map((answer) => ({
+      ...answer,
+      placement: 1 + answers.filter((other) => (payoffs.get(other.playerId) ?? 0) > (payoffs.get(answer.playerId) ?? 0)).length,
+    }))
+    .sort((a, b) => a.placement - b.placement || a.playerId.localeCompare(b.playerId));
+}
 
 /** 3/4 of the mean of all answers; null with no answers. */
 export function snitt34Target(answers: number[]): number | null {
   if (answers.length === 0) return null;
   return (0.75 * answers.reduce((a, b) => a + b, 0)) / answers.length;
-}
-
-/**
- * Placements for a rule-based game. One answer per player (the caller passes the latest).
- * snitt34: closest to 3/4 of the mean is 1st; equal distance shares the placement.
- */
-export function placementsByRule(
-  rule: ScoreRule,
-  answers: { playerId: string; score: number }[],
-): { playerId: string; placement: number; score: number }[] {
-  const target = snitt34Target(answers.map((a) => a.score)) ?? 0;
-  // Rounded so float noise does not split a real tie.
-  const dist = (x: number) => Math.round(Math.abs(x - target) * 1e6);
-  return answers
-    .map((a) => ({ ...a, placement: 1 + answers.filter((o) => dist(o.score) < dist(a.score)).length }))
-    .sort((a, b) => a.placement - b.placement || a.playerId.localeCompare(b.playerId));
 }

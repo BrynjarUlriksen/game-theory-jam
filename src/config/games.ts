@@ -1,3 +1,6 @@
+import { foodRules, foodTheory } from "../lib/matvalg";
+import type { ScoreRule } from "@/lib/evening";
+
 // Game library. The season covers 16 core game-theory concepts, two per evening
 // (round 1 + round 2), each tied to a case from our industry. Format (who plays
 // whom) and medium (how answers are given) are shown everywhere a game appears.
@@ -345,100 +348,133 @@ export type MellomspillTemplate = {
   theory: string;
   /** Played before this meeting. Null = reserve. */
   before: number | null;
-  /** How answers are ranked; null = highest score wins. */
-  scoreRule?: "snitt34";
+  /** How the one answer per player is ranked. */
+  scoreRule: ScoreRule | "matvalg";
+  /** Optional per-player points computed after game-specific outcomes resolve. */
+  fixedPoints?: Record<string, number>;
+  /** How this game contributes to the season score. */
+  points: "bonus" | "none";
+  /** Optional event result. Null means the event has not happened yet. */
+  outcome?: boolean | null;
 };
 
-/** Between-meeting games: all play at the same time in the app. Each warms up the next evening's theme. */
+/** Between-meeting games. Each player submits one answer in /meg. */
 export const mellomspillTemplates: MellomspillTemplate[] = [
   {
     name: "3/4 av snittet (0–1000)",
     rules: "Velg et tall fra 0 til 1000. Den/de som kommer nærmest 3/4 av snittet, vinner.",
     scoreRule: "snitt34",
+    points: "bonus",
     principle: "Iterert eliminering",
     theory: "Over 750 kan aldri vinne. Da kan ikke over 562 vinne, og så videre. Eneste Nash-likevekt er 0. Snittet sier hvor mange steg gruppa faktisk tenker.",
     before: 1,
   },
   {
-    name: "Reisedilemmaet",
-    rules: "Velg et heltall fra 2 til 100. Du møter alle. Lavest tall får tallet sitt + 2, høyest får det laveste tallet − 2. Likt: begge får tallet. Høyest sum vinner.",
-    principle: "Iterert dominans vs Pareto",
-    theory: "100 er aldri best: 99 slår det. Da er 99 aldri best, og så videre ned til 2. Eneste Nash-likevekt er (2, 2), selv om (100, 100) er bedre for alle (Basu).",
+    name: "Matvalg",
+    rules: foodRules,
+    scoreRule: "matvalg",
+    points: "bonus",
+    principle: "Strategisk stemmegivning",
+    theory: foodTheory,
     before: 2,
   },
   {
     name: "Tusenbeinet",
-    rules: "Potten er 2 i runde 1 og dobles hver runde, opp til runde 10. Velg runden du tar potten. Du møter alle. Den som stopper først, får 3/4 av potten, den andre 1/4. Likt: 1/4 hver. Høyest sum vinner.",
+    rules: "Velg runden du ville stoppet i, fra 1 til 10. Svaret ditt sammenlignes med alle andres. I hvert par stopper den med lavest runde først: den får 3/4 av potten, den andre 1/4. Velger dere samme runde, får begge 1/4. Potten dobles fra 2 i runde 1.",
+    scoreRule: "centipede",
+    points: "bonus",
     principle: "Bakoverinduksjon",
     theory: "I runde 10 stopper du, så motparten stopper i 9, du i 8, og så videre. Subspillperfekt likevekt: stopp i runde 1. Nesten ingen gjør det, og de som venter, tjener mer (Rosenthal).",
     before: 3,
   },
   {
     name: "Stein, saks, papir",
-    rules: "Send inn 10 trekk på rad. Du møter alle, trekk for trekk. Flest seire totalt vinner.",
+    rules: "Velg stein, saks eller papir. Svaret ditt spilles én gang mot hver andres svar. Flest seire vinner.",
+    scoreRule: "rps",
+    points: "bonus",
     principle: "Blandet strategi",
-    theory: "Ingen ren likevekt: alt kan slås. Eneste Nash-likevekt er 1/3 på hver. Mønstre, typ stein først, blir straffet av de som gjetter dem.",
+    theory: "Ingen ren likevekt: alt kan slås. Eneste Nash-likevekt er 1/3 på hver. Mønstre blir straffet av de som gjetter dem.",
     before: 4,
   },
   {
     name: "Alle betaler",
-    rules: "By 0–100 på en premie verdt 100. Høyeste bud vinner premien, men alle betaler budet sitt. Poeng: premie − bud. Likt: nærmest gjett på vinnerbudet.",
+    rules: "By 0–100 på en premie verdt 100. Alle betaler budet sitt. Høyeste bud vinner; ved likt høyeste bud deles premien. Høyest netto gevinst vinner.",
+    scoreRule: "allPay",
+    points: "bonus",
     principle: "All-pay-auksjon",
     theory: "Ingen ren likevekt: by du b, lønner det seg for noen å by b + 1. Med 12 stk byr hver i snitt 100/12, og samlet betaler budgiverne hele premien.",
     before: 5,
   },
   {
     name: "Krav",
-    rules: "Krev en andel av 100. Du møter alle. Summerer kravene til 100 eller mindre, får begge kravet sitt. Ellers får begge 0. Høyest sum vinner.",
+    rules: "Krev 0–100 av 100. Svaret ditt sammenlignes med alle andres. Mot hver person får dere kravet deres hvis kravene til sammen er 100 eller mindre, ellers får dere 0. Høyest samlet gevinst vinner.",
+    scoreRule: "nashDemand",
+    points: "bonus",
     principle: "Nash demand game",
     theory: "Alle par der kravene summerer til nøyaktig 100, er Nash-likevekter. Teorien velger ikke. 50/50 er fokuspunktet de fleste lander på.",
     before: 6,
   },
   {
     name: "Forfremmelsen",
-    rules: "Bruk 0–10 timer på innsats. Premien er 20. Sjansen for å vinne er dine timer delt på alle timer. Poeng: 20 · sjansen − timer.",
+    rules: "Bruk 0–10 timer på innsats. Premien er 20. Sjansen din for å vinne er innsatsen din delt på all innsats. Gevinst minus innsats avgjør plasseringen.",
+    scoreRule: "tullock",
+    points: "bonus",
     principle: "Tullock-konkurranse",
     theory: "Likevekt: hver bruker 20 · (n − 1)/n². Med 12 stk: ca 1,5 time hver, til sammen 18,3 av premien på 20. Over 90 % brennes opp i innsats.",
     before: 7,
   },
   {
-    name: "Pizzavalget",
-    rules: "Ranger 4 pizzaer. Vi teller med Borda. Den som rangerte nærmest gruppas resultat, vinner. Vinnerpizzaen blir bestilt.",
-    principle: "Aggregering av preferanser",
-    theory: "To mål kolliderer: å få din pizza og å treffe gruppa. Borda kan manipuleres ved å sette favorittens nærmeste konkurrent sist.",
+    name: "Reisedilemmaet",
+    rules: "Velg et heltall fra 2 til 100. Svaret ditt sammenlignes med alle andres. For hvert par får laveste tall tallet sitt + 2, og høyeste tall laveste tall − 2. Like tall gir begge tallet. Høyest samlet gevinst vinner.",
+    scoreRule: "traveler",
+    points: "bonus",
+    principle: "Iterert dominans vs Pareto",
+    theory: "100 er aldri best: 99 slår det. Da er 99 aldri best, og så videre ned til 2. Eneste Nash-likevekt er (2, 2), selv om (100, 100) er bedre for alle (Basu).",
     before: 8,
   },
   {
     name: "Hjort eller hare",
-    rules: "Velg hjort eller hare, og gjett hvor mange som velger hjort. Hjort gir 3 hvis minst halvparten velger hjort, ellers 0. Hare gir alltid 1. Likt: nærmest gjett.",
+    rules: "Velg hjort eller hare. Hjort gir 3 poeng hvis minst halvparten velger hjort, ellers 0. Hare gir alltid 1. Høyest gevinst vinner.",
+    scoreRule: "stagHunt",
+    points: "bonus",
     principle: "Stag hunt",
     theory: "To rene likevekter: alle hjort (3) og alle hare (1). Hjort er Pareto-best, hare er tryggest. Samme struktur som bankrun.",
     before: 9,
   },
   {
     name: "Pølsebua",
-    rules: "Velg en plass fra 0 til 100 på en strand. Kundene er spredt jevnt og går til nærmeste bu. Deler noen plass, deler de kundene. Flest kunder vinner.",
+    rules: "Velg en plass fra 0 til 100 på en strand. Kundene er jevnt fordelt. Hver kunde går til nærmeste bua; ved lik avstand deles kunden. Flest kunder vinner.",
+    scoreRule: "hotelling",
+    points: "bonus",
     principle: "Hotelling",
     theory: "Med to buer er eneste likevekt at begge står på 50. Med mange buer finnes ingen ren likevekt. Derfor ligner partier og produkter på hverandre.",
     before: 10,
   },
   {
     name: "Hvor sikker er du?",
-    rules: "5 spørsmål om sannsynlighet, typ: minst én sekser på 4 kast? Svar med en prosent. Vi måler med Brier-score: (svar − fasit)². Lavest sum vinner.",
+    rules: "Hvor stor er sjansen for minst én sekser på fire terningkast? Svar med en prosent fra 0 til 100. Vi bruker forventet Brier-score, som belønner svar nær den faktiske sannsynligheten.",
+    scoreRule: "brier",
+    points: "bonus",
+    outcome: null,
     principle: "Proper scoring rule",
-    theory: "Med Brier-score lønner det seg å oppgi det du faktisk tror. Minst én sekser på 4 kast: 1 − (5/6)⁴ ≈ 52 %. Svarer du 52 %, er forventet straff 0,250. Svarer du 100 %, er den 0,482.",
+    theory: "Minst én sekser på fire kast har sannsynlighet 1 − (5/6)⁴ ≈ 51,8 %. Med utfallet fasit gir Brier-score lavest forventet tap når du oppgir sannsynligheten du faktisk tror på.",
     before: 11,
   },
   {
     name: "Fredagspils",
-    rules: "Velg gå eller hjemme, og gjett hvor mange som går. Under 60 % går: de som går får 2, hjemme 1. Ellers får de som går 0, hjemme 1. Likt: nærmest gjett.",
+    rules: "Velg gå eller bli hjemme. Hvis under 60 % velger å gå, får de som går 2 poeng og de hjemme 1. Hvis minst 60 % går, får de som går 0 og de hjemme 1.",
+    scoreRule: "pub",
+    points: "bonus",
+    outcome: null,
     principle: "Minoritetsspill (El Farol)",
     theory: "Ingen symmetrisk ren likevekt: går alle, er det kjipt, og blir alle hjemme, burde du gått. Folk må lære og tilpasse seg (Arthur).",
     before: 12,
   },
   {
     name: "Laveste unike tall",
-    rules: "Velg et positivt heltall. Laveste tall som bare én har valgt, vinner.",
+    rules: "Velg et positivt heltall fra 1 til 1000. Laveste tall som bare én har valgt, vinner.",
+    scoreRule: "lowestUnique",
+    points: "bonus",
     principle: "Blandet strategi",
     theory: "Ingen ren likevekt. I likevekt velger alle små tall oftest, men med fallende sannsynlighet.",
     before: null,
@@ -457,22 +493,22 @@ const theoryText = (r: Round) => `${r.principle}\n${r.theory}\nCase: ${r.case}`;
 
 /**
  * Standard evening agenda from a template. One step per screen:
- * velkommen → mellomspill → oppgave → spill → resultat → teori → oppgave 2 → spill 2 → resultat 2 → vinner → ledertavle.
- * Theory and round 2 are secret, so nobody sees the answer before playing.
+ * velkommen → oppgave → spill → resultat → teori → oppgave 2 → spill 2 → resultat 2 → vinner → ledertavle.
+ * The first step reveals closed between-meeting games; no submissions on the projector. Theory and round 2 are secret, so nobody sees answers before playing.
  */
 export function agendaFromTemplate(t: GameTemplate) {
   const base = { body: null, theory: null, secret: false, play: null, medium: null, theoryRef: null, round: null };
   const r1 = { play: t.round1.play, medium: t.round1.medium, round: 1 };
   const r2 = { play: t.round2.play, medium: t.round2.medium, round: 2 };
   return [
+    { ...base, order: 0, time: "17:00", kind: "mellomspill", title: "Mellomspill" },
     { ...base, order: 1, time: "17:00", kind: "intro", title: "Velkommen", body: t.summary },
-    { ...base, order: 2, time: "17:20", kind: "mellomspill", title: "Mellomspill" },
-    { ...base, order: 3, time: "17:30", kind: "oppgave", title: `Oppgave: ${t.round1.game}`, body: t.round1.body, ...r1 },
-    { ...base, order: 4, time: "17:40", kind: "spill", title: `Spill: ${t.round1.game}`, ...r1 },
-    { ...base, order: 5, time: "18:00", kind: "resultat", title: "Resultat", ...r1 },
+    { ...base, order: 2, time: "17:30", kind: "oppgave", title: `Oppgave: ${t.round1.game}`, body: t.round1.body, ...r1 },
+    { ...base, order: 3, time: "17:40", kind: "spill", title: `Spill: ${t.round1.game}`, ...r1 },
+    { ...base, order: 4, time: "18:00", kind: "resultat", title: "Resultat", ...r1 },
     {
       ...base,
-      order: 6,
+      order: 5,
       time: "18:10",
       kind: "teori",
       title: `Teori: ${t.round1.principle}`,
@@ -480,11 +516,11 @@ export function agendaFromTemplate(t: GameTemplate) {
       theoryRef: `${t.id}:1`,
       secret: true,
     },
-    { ...base, order: 7, time: "18:35", kind: "oppgave", title: `Oppgave: ${t.round2.game}`, body: t.round2.body, secret: true, ...r2 },
-    { ...base, order: 8, time: "18:40", kind: "spill", title: `Spill: ${t.round2.game}`, secret: true, ...r2 },
+    { ...base, order: 6, time: "18:35", kind: "oppgave", title: `Oppgave: ${t.round2.game}`, body: t.round2.body, secret: true, ...r2 },
+    { ...base, order: 7, time: "18:40", kind: "spill", title: `Spill: ${t.round2.game}`, secret: true, ...r2 },
     {
       ...base,
-      order: 9,
+      order: 8,
       time: "19:00",
       kind: "resultat",
       title: "Resultat",
@@ -493,8 +529,8 @@ export function agendaFromTemplate(t: GameTemplate) {
       secret: true,
       ...r2,
     },
-    { ...base, order: 10, time: "19:10", kind: "vinner", title: "Dagens vinner" },
-    { ...base, order: 11, time: "19:15", kind: "ledertavle", title: "Ledertavle" },
+    { ...base, order: 9, time: "19:10", kind: "vinner", title: "Dagens vinner" },
+    { ...base, order: 10, time: "19:15", kind: "ledertavle", title: "Ledertavle" },
   ];
 }
 

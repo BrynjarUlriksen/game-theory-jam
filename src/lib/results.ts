@@ -11,7 +11,7 @@ import { isScoreRule, placementsByRule, placementsFromScores } from "./evening";
  */
 export async function syncResults(gameId: number) {
   const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
-  if (!g) return;
+  if (!g || g.scoreRule === "matvalg") return; // Food bonuses derive directly from locked ballots.
   const rows = await db
     .select()
     .from(t.gameScore)
@@ -22,9 +22,10 @@ export async function syncResults(gameId: number) {
   if (isScoreRule(g.scoreRule)) {
     if (g.status !== "ferdig") placed = [];
     else {
-      const latest = new Map<string, number>();
-      for (const r of rows) latest.set(r.playerId, r.score);
-      placed = placementsByRule(g.scoreRule, [...latest].map(([playerId, score]) => ({ playerId, score })));
+      const latest = new Map<string, { score: number; outcome: boolean | null }>();
+      for (const r of rows) latest.set(r.playerId, { score: r.score, outcome: g.outcome });
+      if (g.scoreRule === "brier" && g.outcome === null) placed = [];
+      else placed = placementsByRule(g.scoreRule, [...latest].map(([playerId, answer]) => ({ playerId, ...answer })));
     }
   } else {
     const totals = new Map<string, number>();

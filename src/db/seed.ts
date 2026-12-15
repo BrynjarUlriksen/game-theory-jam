@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { agendaFromTemplate, gamesFromTemplate, meetingInfoFromTemplate, season, mellomspillTemplates } from "../config/games";
+import { defaultFoods } from "../lib/matvalg";
 import { playerIds } from "../config/players";
 import { agendaItem, auditLog, game, meeting, playerPin } from "./schema";
 
@@ -39,16 +40,20 @@ async function main() {
     }
     await tx.insert(game).values(
       mellomspillTemplates
-        .filter((x) => x.before !== null && x.before <= season.length)
-        .map((x) => ({
+        .filter((template) => template.before !== null && template.before <= season.length)
+        .map((template) => ({
           kind: "mellomspill" as const,
-          name: x.name,
+          name: template.name,
           mode: "mobil" as const,
           play: "alle",
           medium: "app",
-          beforeMeetingNumber: x.before,
-          rulesText: x.rules,
-          scoreRule: x.scoreRule ?? null,
+          beforeMeetingNumber: template.before,
+          rulesText: template.rules,
+          scoreRule: template.scoreRule,
+          foodOptions: template.scoreRule === "matvalg" ? defaultFoods : null,
+          countsForBonus: template.points === "bonus",
+          theory: template.theory,
+          outcome: template.outcome ?? null,
         })),
     );
     await tx.insert(auditLog).values({ action: "seed", details: { meetings: rows.length } });

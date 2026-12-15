@@ -2,9 +2,10 @@ import "dotenv/config";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import postgres from "postgres";
-import { season } from "../config/games";
+import { season, mellomspillTemplates } from "../config/games";
+import { defaultFoods } from "../lib/matvalg";
 import { playerIds } from "../config/players";
-import { adjustment, agendaItem, auditLog, game, gamePlayer, meeting, meetingPlayer, result } from "./schema";
+import { adjustment, agendaItem, auditLog, foodBallot, game, gamePlayer, meeting, meetingPlayer, result } from "./schema";
 
 // Local test data: wipes every table, then fills 5 finished meetings with fake results.
 // Refuses to run against anything but localhost so it never touches Neon.
@@ -78,30 +79,48 @@ async function main() {
   }
 
   // Mellomspill before meetings 1–5, with guesses.
-  for (let n = 1; n <= 5; n++) {
+  for (const template of mellomspillTemplates.filter((x) => x.before !== null && x.before <= 5)) {
+    const n = template.before!;
     const [g] = await db
       .insert(game)
       .values({
         kind: "mellomspill",
-        name: n === 1 ? "3/4 av snittet (0–1000)" : `Mellomspill før møte ${n}`,
+        name: template.name,
         mode: "mobil",
         status: "ferdig",
         beforeMeetingNumber: n,
+        scoreRule: template.scoreRule,
+        foodOptions: template.scoreRule === "matvalg" ? defaultFoods : null,
+        countsForBonus: template.points === "bonus",
+        rulesText: template.rules,
+        theory: template.theory,
+        outcome: template.outcome ?? null,
       })
       .returning();
     const players = shuffle(playerIds).slice(0, 6 + Math.floor(rand() * 4));
+    if (template.scoreRule === "matvalg") {
+      await db.insert(foodBallot).values(players.map((playerId, i) => ({ gameId: g.id, playerId, vote: defaultFoods[i % 3], prediction: defaultFoods[(i + 1) % 3] })));
+      continue;
+    }
     await db.insert(gamePlayer).values(players.map((p) => ({ gameId: g.id, playerId: p })));
     await db.insert(result).values(
       players.map((p, i) => ({ gameId: g.id, playerId: p, placement: i + 1, rawValue: String(Math.floor(rand() * 400)) })),
     );
   }
-  // One open mellomspill before the live meeting.
-  await db.insert(game).values({
+  // Open the between-session game attached to the live meeting.
+  const liveMeeting = meetings.find((m) => m.status === "live")!;
+  const liveTemplate = mellomspillTemplates.find((x) => x.before === liveMeeting.number);
+  if (liveTemplate) await db.insert(game).values({
     kind: "mellomspill",
-    name: "Laveste unike tall",
+    name: liveTemplate.name,
     mode: "mobil",
     status: "aapen",
-    beforeMeetingNumber: 6,
+    beforeMeetingNumber: liveMeeting.number,
+    scoreRule: liveTemplate.scoreRule,
+    countsForBonus: liveTemplate.points === "bonus",
+    rulesText: liveTemplate.rules,
+    theory: liveTemplate.theory,
+    outcome: liveTemplate.outcome ?? null,
   });
 
   // Agenda for the live meeting: round 2 is secret until it starts.

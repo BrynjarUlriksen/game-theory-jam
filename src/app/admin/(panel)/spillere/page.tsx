@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { requireAdmin } from "@/lib/auth";
 import { ensurePins, regeneratePin } from "@/app/admin/actions";
 import { AdminTitle } from "@/components/admin-ui";
 import { Loading } from "@/components/ui";
@@ -9,6 +10,7 @@ import { absoluteUrl, qrSvg } from "@/lib/qr";
 
 // Print or show this page to hand out PINs: each card has the player's QR code and PIN.
 async function Pins() {
+  await requireAdmin();
   const rows = await db.select().from(playerPin);
   const pins = new Map(rows.map((r) => [r.playerId, r.pin]));
   const cards = await Promise.all(

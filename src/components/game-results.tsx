@@ -6,6 +6,7 @@ import { gamePoints, type GameWithData } from "@/lib/data";
 export function GameResults({ game }: { game: GameWithData }) {
   const points = gamePoints(game);
   const raw = new Map(game.results.map((r) => [r.playerId, r.rawValue]));
+  const showsPoints = game.kind !== "mellomspill" || game.countsForBonus;
   return (
     <div className="card">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -24,9 +25,7 @@ export function GameResults({ game }: { game: GameWithData }) {
               <span className="w-8 font-semibold text-burgunder-50 tabular-nums">{p.rank > 0 ? `${p.rank}.` : "–"}</span>
               <span className="flex-1 font-medium">{playerName(p.playerId)}</span>
               {raw.get(p.playerId) && <span className="text-xs text-burgunder-50">{raw.get(p.playerId)}</span>}
-              <span className={`pill ${p.rank === 1 ? "bg-korall text-white" : "bg-krem text-burgunder"}`}>
-                {p.points} p
-              </span>
+              {showsPoints && <span className={`pill ${p.rank === 1 ? "bg-korall text-white" : "bg-krem text-burgunder"}`}>{p.points} p</span>}
             </li>
           ))}
         </ol>

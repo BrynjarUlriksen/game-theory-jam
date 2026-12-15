@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { deleteReport } from "@/app/player-actions";
-import { saveAttendance, setCurrentAgendaItem, setGameStatus, stepMeeting } from "@/app/admin/actions";
+import { revealRecap, saveAttendance, setCurrentAgendaItem, setGameStatus, stepMeeting } from "@/app/admin/actions";
 import { AdminTitle } from "@/components/admin-ui";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FormatPills } from "@/components/format";
@@ -66,7 +66,7 @@ function GamePanel({ g, presentCount }: { g: GameWithData; presentCount: number 
               return (
                 <li key={rid} className="flex items-center justify-between gap-2 rounded-xl bg-krem px-3 py-1.5">
                   <span>
-                    {rows.map((r) => `${playerName(r.playerId)} ${r.score}`).join(" · ")}
+                    {rows.map((r) => r.score === null ? playerName(r.playerId) : `${playerName(r.playerId)} ${r.score}`).join(" · ")}
                     <span className="text-burgunder-50"> · fra {playerName(rows[0].reportedBy)}</span>
                   </span>
                   <form action={deleteReport.bind(null, g.id, rid, true)}>
@@ -96,12 +96,10 @@ async function Evening({ searchParams }: { searchParams: Promise<Record<string, 
   const current = items.find((a) => a.id === m.currentAgendaItemId) ?? null;
   const present = data.attendance.get(m.id) ?? new Set<string>();
   const day = dayPoints(data, m);
-  const mellomspill = data.games.find((g) => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number);
   const focusGame = current ? roundGame(data, m, current.round) : null;
   const games = [
     ...(focusGame ? [focusGame] : []),
     ...data.games.filter((g) => g.kind === "kveld" && g.meetingId === m.id && g.id !== focusGame?.id),
-    ...(mellomspill ? [mellomspill] : []),
   ];
 
   return (
@@ -144,6 +142,16 @@ async function Evening({ searchParams }: { searchParams: Promise<Record<string, 
         </form>
       </section>
 
+      {current?.kind === "mellomspill" && <section className="card flex flex-col gap-3">
+        <h2>Mellomspill</h2>
+        {data.games.filter(g => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number).map(g =>
+          <div className="flex items-center gap-3" key={g.id}>
+            <Link href={`/admin/spill/${g.id}`} className="flex-1">{g.name}</Link>
+            <form action={revealRecap.bind(null, m.id, g.id)}><button className="btn-outline btn-sm" disabled={g.status !== "ferdig" || m.recapGameId === g.id}>
+              {m.recapGameId === g.id ? "På storskjerm" : "Vis på storskjerm"}
+            </button></form>
+          </div>)}
+      </section>}
       <ol className="flex flex-wrap gap-1.5">
         {items.map((a) => (
           <li key={a.id}>

@@ -24,19 +24,18 @@ pnpm db:down     # stop Postgres (data stays in the docker volume)
 
 `db:demo` wipes every table and refuses any host other than localhost, so it never touches Neon.
 
-Open http://localhost:3000 and enter the site PIN (default `1337`). Admin is at `/admin` (PIN from `ADMIN_PIN`, default `42069`).
+Host: open `/admin/inn` with `ADMIN_PIN`. Players: open `/meg` with a personal PIN. Use `/meg?mote=1` for the meeting 1 invitation. The old shared site PIN does not grant access.
 
 ## Environment variables
 
 | Variable         | Required | Description                                                                                         |
 | ---------------- | -------- | --------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`   | yes      | Postgres connection string. Set automatically by the Neon integration on Vercel.                     |
-| `SITE_PIN`       | no       | PIN for the whole site. Default `1337`.                                                              |
-| `ADMIN_PIN`      | no       | PIN for `/admin`. Default `42069`.                                                                   |
+| `ADMIN_PIN`      | no       | Overrides the built-in host PIN in any environment. |
 | `COOKIE_SECRET`  | yes      | Secret that signs the access cookies. Use a long random string in prod.                              |
-| `PLAYER_PINS`    | later    | JSON with personal 3-digit PINs, for example `{"brynjar":"123"}`. Keys are ids in `src/config/players.ts`. |
+Personal player PINs are stored in Postgres. Use the host player panel to manage them.
 
-Changing `SITE_PIN`, `ADMIN_PIN` or `COOKIE_SECRET` logs everyone out.
+Changing `ADMIN_PIN` ends host sessions. Changing a player PIN ends that player’s session. Changing `COOKIE_SECRET` ends all sessions.
 
 ## Scripts
 
@@ -50,17 +49,17 @@ Changing `SITE_PIN`, `ADMIN_PIN` or `COOKIE_SECRET` logs everyone out.
 
 ## Structure
 
-- `src/proxy.ts`: the only access gate. Site PIN cookie for every route, admin cookie for `/admin/*`. Admin server actions also call `requireAdmin()`.
+- `src/proxy.ts`: host-only by default. Host data reads and writes recheck the host session. `/meg` verifies the player session and loads only eligible open prompts.
 - `src/config/players.ts`: hardcoded players. `src/config/rules.ts`: drop rules and points tables.
 - `src/lib/scoring.ts`: pure scoring logic, tested in `src/lib/scoring.test.ts`. Points are computed from placements and never stored.
 - `src/lib/data.ts`: loads all data and maps it to the scoring input. The data set is tiny, so pages load everything per request.
-- `src/app/(site)`: public pages. `src/app/skjerm`: projector leaderboard (also `/?skjerm=1`). `src/app/admin`: admin panel; every write adds a row to `audit_log`.
+- `src/app/(site)`: host-only meeting and season pages. `src/app/skjerm`: projector leaderboard (also `/?skjerm=1`). `src/app/admin`: admin panel; every write adds a row to `audit_log`.
 
 ## Deploy to Vercel
 
 1. Import the repo in Vercel (framework preset: Next.js).
 2. Storage → Marketplace → add **Neon** and connect it to the project. This sets `DATABASE_URL`.
-3. Project settings → Environment Variables: set `SITE_PIN`, `ADMIN_PIN`, `COOKIE_SECRET` and `PLAYER_PINS`.
+3. Project settings → Environment Variables: set `COOKIE_SECRET`. Set `ADMIN_PIN` only to override the default.
 4. Run the migrations and the seed against Neon from your machine:
    ```bash
    vercel env pull .env.production.local

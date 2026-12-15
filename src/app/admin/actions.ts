@@ -7,6 +7,7 @@ import { db } from "@/db";
 import * as t from "@/db/schema";
 import { getPlayer, hostId, playerIds } from "@/config/players";
 import { agendaFromTemplate, gamesFromTemplate, getTemplate, media, meetingInfoFromTemplate, mellomspillTemplates, plays } from "@/config/games";
+import { defaultFoods, foodResult, parseMenu } from "@/lib/matvalg";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
 import { syncResults } from "@/lib/results";
@@ -26,10 +27,6 @@ const int = (f: FormData, k: string) => {
 const required = (v: string | null, name: string) => {
   if (!v) throw new Error(`${name} mangler`);
   return v;
-};
-const dateTime = (f: FormData, k: string) => {
-  const v = str(f, k);
-  return v ? new Date(v) : null;
 };
 const player = (v: string | null) => (v && getPlayer(v) ? v : null);
 
@@ -114,20 +111,27 @@ function formatFields(f: FormData) {
   return { play: p && p in plays ? p : null, medium: m && m in media ? m : null };
 }
 
-const tplName = (f: FormData) => mellomspillTemplates.find((x) => x.name === str(f, "template"))?.name ?? null;
-const tplRules = (f: FormData) => mellomspillTemplates.find((x) => x.name === str(f, "template"))?.rules ?? null;
+const tpl = (f: FormData) => mellomspillTemplates.find((x) => x.name === str(f, "template"));
 
 export async function createGame(meetingId: number | null, f: FormData) {
   await requireAdmin();
   const kind = meetingId === null ? "mellomspill" : "kveld";
+  const template = kind === "mellomspill" ? tpl(f) : undefined;
   const values = {
     meetingId,
     kind,
-    name: required(str(f, "name") ?? tplName(f), "Navn"),
-    mode: oneOf(str(f, "mode"), gameModes, "manuell"),
+    name: required(str(f, "name") ?? template?.name ?? null, "Navn"),
+    mode: meetingId === null ? "mobil" : oneOf(str(f, "mode"), gameModes, "manuell"),
     order: int(f, "order") ?? 0,
-    rulesText: str(f, "rulesText") ?? tplRules(f),
+    rulesText: str(f, "rulesText") ?? template?.rules ?? null,
     ...(meetingId === null ? { play: "alle", medium: "app" } : formatFields(f)),
+    ...(meetingId === null ? {
+      scoreRule: template?.scoreRule ?? "highest",
+      foodOptions: template?.scoreRule === "matvalg" ? defaultFoods : null,
+      countsForBonus: template ? template.points === "bonus" : true,
+      theory: template?.theory ?? null,
+      outcome: template?.outcome ?? null,
+    } : {}),
     beforeMeetingNumber: kind === "mellomspill" ? int(f, "beforeMeetingNumber") : null,
     gameMasterId: kind === "kveld" ? player(str(f, "gameMasterId")) : null,
   } as const;
@@ -151,19 +155,24 @@ export async function updateGame(id: number, f: FormData) {
   await requireAdmin();
   const [existing] = await db.select().from(t.game).where(eq(t.game.id, id));
   if (!existing) throw new Error("Spillet finnes ikke");
+  const template = existing.kind === "mellomspill" ? tpl(f) : undefined;
+  if ((existing.scoreRule === "matvalg" || template?.scoreRule === "matvalg") && template && template.scoreRule !== existing.scoreRule) throw new Error("Opprett et nytt spill for en annen mal.");
   const values = {
     name: required(str(f, "name"), "Navn"),
     mode: oneOf(str(f, "mode"), gameModes, "manuell"),
     order: int(f, "order") ?? 0,
-    status: oneOf(str(f, "status"), gameStatuses, "planlagt"),
-    rulesText: str(f, "rulesText"),
+    ...(existing.scoreRule === "matvalg" ? {} : { status: oneOf(str(f, "status"), gameStatuses, "planlagt") }),
+    rulesText: existing.kind === "mellomspill" ? (template?.rules ?? str(f, "rulesText")) : str(f, "rulesText"),
     ...formatFields(f),
+    scoreRule: existing.kind === "mellomspill" ? template?.scoreRule ?? (str(f, "template") ? "highest" : existing.scoreRule) : existing.scoreRule,
+    countsForBonus: existing.kind === "mellomspill" ? (template ? template.points === "bonus" : existing.countsForBonus) : existing.countsForBonus,
+    theory: existing.kind === "mellomspill" ? (template?.theory ?? str(f, "theory") ?? existing.theory) : existing.theory,
+    outcome: existing.kind === "mellomspill" ? (template ? template.outcome ?? null : (f.get("outcome") === "true" ? true : f.get("outcome") === "false" ? false : existing.outcome)) : existing.outcome,
     gameMasterId: existing.kind === "kveld" ? player(str(f, "gameMasterId")) : null,
     beforeMeetingNumber: existing.kind === "mellomspill" ? int(f, "beforeMeetingNumber") : null,
-    opensAt: existing.kind === "mellomspill" ? dateTime(f, "opensAt") : null,
-    closesAt: existing.kind === "mellomspill" ? dateTime(f, "closesAt") : null,
   };
   await db.update(t.game).set(values).where(eq(t.game.id, id));
+  if (existing.kind === "mellomspill" && values.status === "ferdig") await syncResults(id);
   await audit("game.update", { id, ...values });
   refresh();
 }
@@ -278,15 +287,12 @@ export async function setCurrentAgendaItem(meetingId: number, itemId: number | n
 
 /**
  * Makes a step current and applies its side effects:
- * spill opens the round's game (players from attendance), resultat closes it,
- * mellomspill closes the mellomspill played before this meeting.
+ * spill opens the round's game (players from attendance), resultat closes it.
  */
 async function goToStep(meetingId: number, itemId: number | null) {
-  const [m] = await db.select().from(t.meeting).where(eq(t.meeting.id, meetingId));
-  if (!m) throw new Error("Møtet finnes ikke");
   await db
     .update(t.meeting)
-    .set(itemId === null ? { currentAgendaItemId: null } : { currentAgendaItemId: itemId, status: "live" })
+    .set({ currentAgendaItemId: itemId, recapGameId: null, ...(itemId !== null && { status: "live" as const }) })
     .where(eq(t.meeting.id, meetingId));
   const [item] = itemId === null ? [] : await db.select().from(t.agendaItem).where(eq(t.agendaItem.id, itemId));
   if (item?.round && (item.kind === "spill" || item.kind === "resultat")) {
@@ -309,14 +315,6 @@ async function goToStep(meetingId: number, itemId: number | null) {
       await db.update(t.game).set({ status: "ferdig" }).where(eq(t.game.id, g.id));
       await syncResults(g.id);
     }
-  }
-  if (item?.kind === "mellomspill") {
-    const closed = await db
-      .update(t.game)
-      .set({ status: "ferdig" })
-      .where(and(eq(t.game.kind, "mellomspill"), eq(t.game.beforeMeetingNumber, m.number)))
-      .returning({ id: t.game.id });
-    for (const c of closed) await syncResults(c.id);
   }
   await audit("agenda.current", { meetingId, itemId, kind: item?.kind });
 }
@@ -344,9 +342,55 @@ export async function stepMeeting(meetingId: number, dir: 1 | -1) {
 
 export async function setGameStatus(gameId: number, status: "planlagt" | "aapen" | "ferdig") {
   await requireAdmin();
-  await db.update(t.game).set({ status }).where(eq(t.game.id, gameId));
-  await syncResults(gameId);
+  const [game] = await db.select().from(t.game).where(eq(t.game.id, gameId));
+  if (!game) throw new Error("Spillet finnes ikke");
+  await db.transaction(async tx => {
+    await tx.update(t.game).set({ status, ...(status !== "ferdig" && { orderedFood: null }) }).where(eq(t.game.id, gameId));
+    if (status !== "ferdig") await tx.update(t.meeting).set({ recapGameId: null }).where(eq(t.meeting.recapGameId, gameId));
+  });
+  if (game.kind === "mellomspill") await syncResults(gameId);
   await audit("game.status", { gameId, status });
+  refresh();
+}
+
+export async function revealRecap(meetingId: number, gameId: number) {
+  await requireAdmin();
+  await db.transaction(async tx => {
+    const [g] = await tx.select().from(t.game).where(eq(t.game.id, gameId)).for("update");
+    const [m] = await tx.select().from(t.meeting).where(eq(t.meeting.id, meetingId)).for("update");
+    const [step] = m?.currentAgendaItemId ? await tx.select().from(t.agendaItem).where(eq(t.agendaItem.id, m.currentAgendaItemId)) : [];
+    if (!m || m.status !== "live" || step?.kind !== "mellomspill" || step.meetingId !== m.id ||
+        g?.kind !== "mellomspill" || g.status !== "ferdig" || g.beforeMeetingNumber !== m.number) throw new Error("Spillet kan ikke vises nå.");
+    await tx.update(t.meeting).set({ recapGameId: gameId }).where(eq(t.meeting.id, meetingId));
+  });
+  await audit("recap.reveal", { meetingId, gameId });
+  refresh();
+}
+
+export async function saveFoodMenu(gameId: number, form: FormData) {
+  await requireAdmin();
+  const menu = parseMenu(String(form.get("menu") ?? ""));
+  await db.transaction(async tx => {
+    const [g] = await tx.select().from(t.game).where(eq(t.game.id, gameId)).for("update");
+    const [ballot] = await tx.select({ id: t.foodBallot.gameId }).from(t.foodBallot).where(eq(t.foodBallot.gameId, gameId)).limit(1);
+    if (g?.scoreRule !== "matvalg" || g.status !== "planlagt" || ballot) throw new Error("Menyen er låst.");
+    await tx.update(t.game).set({ foodOptions: menu }).where(eq(t.game.id, gameId));
+  });
+  await audit("food.menu", { gameId });
+  refresh();
+}
+
+export async function chooseFood(gameId: number, form: FormData) {
+  await requireAdmin();
+  const food = String(form.get("food") ?? "");
+  await db.transaction(async tx => {
+    const [g] = await tx.select().from(t.game).where(eq(t.game.id, gameId)).for("update");
+    if (g?.scoreRule !== "matvalg" || g.status !== "ferdig") throw new Error("Steng Matvalg først.");
+    const ballots = await tx.select().from(t.foodBallot).where(eq(t.foodBallot.gameId, gameId));
+    if (!foodResult(g.foodOptions ?? [], ballots).top.includes(food)) throw new Error("Velg en matrett med flest stemmer.");
+    await tx.update(t.game).set({ orderedFood: food }).where(eq(t.game.id, gameId));
+  });
+  await audit("food.order", { gameId });
   refresh();
 }
 

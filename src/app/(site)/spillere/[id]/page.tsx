@@ -28,12 +28,6 @@ async function PlayerStats({ params }: { params: PageProps<"/spillere/[id]">["pa
   const best = [...gameRows].sort((a, b) => b.points - a.points || a.rank - b.rank)[0];
   const worst = [...gameRows].sort((a, b) => a.points - b.points || b.rank - a.rank)[0];
 
-  const mellomspill = data.games
-    .filter((g) => g.kind === "mellomspill")
-    .flatMap((g) => {
-      const entry = gamePoints(g).find((p) => p.playerId === id);
-      return entry ? [{ game: g, ...entry }] : [];
-    });
 
   return (
     <>
@@ -99,21 +93,7 @@ async function PlayerStats({ params }: { params: PageProps<"/spillere/[id]">["pa
         </div>
       </section>
 
-      <section className="mt-6 rounded-[var(--radius-card)] bg-gull/60 p-5">
-        <h2 className="mb-3 text-xl font-semibold">Mellomspill</h2>
-        {mellomspill.length > 0 && (
-          <ul className="text-sm">
-            {mellomspill.map((r) => (
-              <li key={r.game.id} className="flex justify-between py-1">
-                <span>{r.game.name}</span>
-                <span className="font-semibold">
-                  {r.rank}. plass · +{r.points} p
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+
     </>
   );
 }

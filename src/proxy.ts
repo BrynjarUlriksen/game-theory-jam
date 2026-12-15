@@ -1,32 +1,23 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ADMIN_COOKIE, SITE_COOKIE, verifyToken } from "@/lib/auth-token";
+import { ADMIN_COOKIE, PLAYER_COOKIE, verifyToken } from "@/lib/auth-token";
 
-// The single access gate: site PIN (or player PIN) for everything, admin PIN for /admin.
-// Server actions re-check admin access with requireAdmin() as well.
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  // Player login also sets the site cookie, so a QR scan needs only the personal PIN.
-  if (pathname === "/inn" || pathname === "/meg/inn") return NextResponse.next();
-
-  const redirectTo = (path: string) => {
+  if (pathname === "/meg/inn" || pathname === "/admin/inn") return NextResponse.next();
+  const redirectTo = (path: string, next?: string) => {
     const url = new URL(path, request.url);
-    url.searchParams.set("neste", pathname + search);
+    if (next) url.searchParams.set("neste", next);
     return NextResponse.redirect(url);
   };
-
-  if (!(await verifyToken("site", request.cookies.get(SITE_COOKIE)?.value))) {
-    return redirectTo("/inn");
+  if (pathname === "/meg") {
+    // The player data loader verifies this session against the current personal PIN.
+    return request.cookies.has(PLAYER_COOKIE) ? NextResponse.next() : redirectTo("/meg/inn", pathname + search);
   }
-
-  const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
-  if (isAdmin && pathname !== "/admin/inn") {
-    if (!(await verifyToken("admin", request.cookies.get(ADMIN_COOKIE)?.value))) {
-      return redirectTo("/admin/inn");
-    }
-  }
-  return NextResponse.next();
+  if (pathname === "/inn") return redirectTo("/admin/inn");
+  if (await verifyToken("admin", request.cookies.get(ADMIN_COOKIE)?.value)) return NextResponse.next();
+  return request.cookies.has(PLAYER_COOKIE) ? redirectTo("/meg") : redirectTo("/admin/inn", pathname + search);
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|ico|webp)$).*)"],
+  matcher: ["/((?!_next/static/|_next/image$|favicon.ico$).*)"],
 };

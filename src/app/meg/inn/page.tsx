@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { PlayerLoginForm } from "@/components/player-login-form";
 import { Wordmark } from "@/components/site-chrome";
 import { getPlayer, players } from "@/config/players";
-import { safeNext } from "@/lib/auth-token";
+import { playerNext } from "@/lib/auth-token";
 
 export const metadata = { title: "Spiller | Game Theory Jam" };
 
@@ -15,7 +15,7 @@ async function Form({ searchParams }: { searchParams: SP }) {
     <PlayerLoginForm
       players={players.map((p) => ({ id: p.id, name: p.name }))}
       selected={id}
-      neste={safeNext(neste, "/meg")}
+      neste={playerNext(neste)}
     />
   );
 }

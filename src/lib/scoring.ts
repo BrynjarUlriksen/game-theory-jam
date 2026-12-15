@@ -22,10 +22,12 @@ export type ScoringResult = { playerId: string; placement: number };
 export type ScoringGame = {
   id: number;
   kind: "kveld" | "mellomspill";
-  /** Set for `kveld` games. */
+  status?: "planlagt" | "aapen" | "ferdig";
   meetingId: number | null;
   /** Set for `mellomspill`: the meeting number this game is played before. */
   beforeMeetingNumber?: number | null;
+  countsForBonus?: boolean;
+  scoreRule?: string | null;
   gameMasterId: string | null;
   /**
    * Who played this game. Participants without a placement get the
@@ -103,6 +105,9 @@ export function placementPoints(rank: number, kind: ScoringGame["kind"], playerC
 
 /** Points per player for one game, game master excluded. */
 export function scoreGame(game: ScoringGame): RankedEntry[] {
+  if (game.kind === "mellomspill" && game.scoreRule === "matvalg") {
+    return game.results.map(({ playerId, placement }) => ({ playerId, rank: placement === 1 ? 1 : 0, points: placement === 1 ? 3 : 0 }));
+  }
   const order = rankGame(game.results, game.gameMasterId);
   if (game.kind !== "kveld") {
     return order.map((r) => ({ ...r, points: placementPoints(r.rank, game.kind, order.length) }));
@@ -174,10 +179,17 @@ export function computeStandings(
   const kveldGames = input.games.filter(
     (g) => g.kind === "kveld" && g.meetingId !== null && meetingIds.has(g.meetingId),
   );
+  const mellanMeetingNumbers = new Set(
+    input.meetings
+      .filter((m) => m.status !== "planlagt" && (!snapshot || m.number <= upTo))
+      .map((m) => m.number),
+  );
   const mellomspill = input.games.filter(
     (g) =>
       g.kind === "mellomspill" &&
-      (!snapshot || (g.beforeMeetingNumber != null && g.beforeMeetingNumber <= upTo)),
+      g.beforeMeetingNumber != null &&
+      mellanMeetingNumbers.has(g.beforeMeetingNumber) &&
+      (!snapshot || g.beforeMeetingNumber <= upTo),
   );
   const adjustments = input.adjustments.filter(
     (a) => !snapshot || (a.meetingNumber != null && a.meetingNumber <= upTo),
@@ -213,8 +225,8 @@ export function computeStandings(
     for (const e of scoreGame(game)) {
       const a = acc.get(e.playerId);
       if (!a) continue;
-      a.bonus += e.points;
-      countPlacement(a, e.rank);
+      if (game.countsForBonus !== false) a.bonus += e.points;
+      if (game.countsForBonus !== false) countPlacement(a, e.rank);
     }
   }
   for (const adj of adjustments) {

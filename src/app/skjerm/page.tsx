@@ -113,9 +113,18 @@ function dayRanking(data: AllData, m: Meeting) {
 
 async function Step({ data, m, item }: { data: AllData; m: Meeting; item: AgendaItem }) {
   const game = roundGame(data, m, item.round);
-  const mellomspill = data.games.find((g) => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number);
 
   switch (item.kind) {
+    case "mellomspill": {
+      const g = data.games.find(g => g.id === m.recapGameId && g.kind === "mellomspill" && g.beforeMeetingNumber === m.number && g.status === "ferdig");
+      if (!g) return <Big title="Mellomspill" />;
+      return <Big title={g.name}>
+        {g.food && <div className="text-3xl">{g.food.tally.map(r => <p key={r.food}>{r.food}: {r.votes}</p>)}
+          {g.orderedFood && <p>Bestilt: {g.orderedFood}</p>}</div>}
+        {!!g.results.length && <Ranking rows={gameRanking(g)} />}
+        {g.theory && <p className="text-2xl">{g.theory}</p>}
+      </Big>;
+    }
     case "intro":
       return (
         <div className="grid grid-cols-[1fr_auto] items-center gap-16">
@@ -125,13 +134,6 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
           </Big>
           <JoinQr />
         </div>
-      );
-
-    case "mellomspill":
-      return (
-        <Big kicker="Mellomspill" title={mellomspill?.name ?? "Mellomspill"}>
-          {mellomspill ? <Ranking rows={gameRanking(mellomspill)} /> : null}
-        </Big>
       );
 
     case "oppgave":

@@ -1,6 +1,8 @@
 import "server-only";
 import { asc, desc } from "drizzle-orm";
-import { connection } from "next/server";
+import { requireAdmin } from "./auth";
+import { foodResult } from "./matvalg";
+import { hostGameView } from "./privacy";
 import { db } from "@/db";
 import * as t from "@/db/schema";
 import { playerIds } from "@/config/players";
@@ -19,9 +21,11 @@ import {
 
 export type GameWithData = t.Game & {
   participantIds: string[];
+  food: Pick<ReturnType<typeof foodResult>, "tally" | "top"> | null;
+  foodRespondents: string[];
   results: t.Result[];
   /** Reported score rows from phones. */
-  scores: t.GameScore[];
+  scores: ReturnType<typeof hostGameView>["scores"];
 };
 
 export type AllData = {
@@ -33,9 +37,8 @@ export type AllData = {
 };
 
 export async function loadAll(): Promise<AllData> {
-  // Always fresh data; stops prerendering before the DB query.
-  await connection();
-  const [meetings, mp, games, gp, results, adjustments, agenda, scores] = await Promise.all([
+  await requireAdmin();
+  const [meetings, mp, games, gp, results, adjustments, agenda, scores, ballots] = await Promise.all([
     db.select().from(t.meeting).orderBy(asc(t.meeting.number)),
     db.select().from(t.meetingPlayer),
     db.select().from(t.game).orderBy(asc(t.game.order), asc(t.game.id)),
@@ -44,6 +47,7 @@ export async function loadAll(): Promise<AllData> {
     db.select().from(t.adjustment).orderBy(desc(t.adjustment.createdAt)),
     db.select().from(t.agendaItem).orderBy(asc(t.agendaItem.order), asc(t.agendaItem.id)),
     db.select().from(t.gameScore).orderBy(asc(t.gameScore.createdAt), asc(t.gameScore.id)),
+    db.select().from(t.foodBallot),
   ]);
 
   const attendance = new Map<number, Set<string>>();
@@ -56,14 +60,18 @@ export async function loadAll(): Promise<AllData> {
     meetings,
     agenda,
     attendance,
-    games: games.map((g) => ({
+    games: games.map(g => {
+      const votes = ballots.filter(b => b.gameId === g.id);
+      const food = g.scoreRule === "matvalg" && g.status === "ferdig" ? foodResult(g.foodOptions ?? [], votes) : null;
+      return {
       ...g,
+      food: food ? { tally: food.tally, top: food.top } : null,
+      foodRespondents: votes.map(b => b.playerId),
       participantIds: gp.filter((x) => x.gameId === g.id).map((x) => x.playerId),
-      results: results
-        .filter((r) => r.gameId === g.id)
-        .sort((a, b) => a.placement - b.placement),
-      scores: scores.filter((x) => x.gameId === g.id),
-    })),
+      ...hostGameView(g, scores.filter((x) => x.gameId === g.id),
+        food ? food.points.map(p => ({ gameId: g.id, playerId: p.playerId, placement: p.points === 3 ? 1 : 2, rawValue: null }))
+          : results.filter((r) => r.gameId === g.id).sort((a, b) => a.placement - b.placement)),
+    }; }),
     adjustments,
   };
 }
@@ -83,6 +91,8 @@ export function toScoringInput(data: AllData): ScoringInput {
       kind: g.kind,
       meetingId: g.meetingId,
       beforeMeetingNumber: g.beforeMeetingNumber,
+      countsForBonus: g.countsForBonus,
+      scoreRule: g.scoreRule,
       gameMasterId: g.gameMasterId,
       participantIds: g.participantIds,
       results: g.results.map((r) => ({ playerId: r.playerId, placement: r.placement })),
@@ -135,14 +145,12 @@ export async function getLeaderboard(): Promise<Leaderboard> {
   };
 }
 
-/** The evening's games for a meeting, plus the mellomspill played before it. */
+/** The evening games for a meeting. Between-meeting games stay separate from the session score. */
 export function dayGames(data: AllData, m: t.Meeting) {
-  return data.games.filter(
-    (g) => (g.kind === "kveld" && g.meetingId === m.id) || (g.kind === "mellomspill" && g.beforeMeetingNumber === m.number),
-  );
+  return data.games.filter((g) => g.kind === "kveld" && g.meetingId === m.id);
 }
 
-/** Points per player for the day: evening games + the mellomspill before the meeting. */
+/** Points per player during the meeting, excluding between-meeting bonuses. */
 export function dayPoints(data: AllData, m: t.Meeting): Map<string, number> {
   const out = new Map<string, number>(playerIds.map((id) => [id, 0]));
   for (const g of dayGames(data, m)) for (const e of gamePoints(g)) out.set(e.playerId, (out.get(e.playerId) ?? 0) + e.points);
@@ -169,6 +177,7 @@ export function gamePoints(g: GameWithData) {
     gameMasterId: g.gameMasterId,
     participantIds: g.participantIds,
     results: g.results,
+    scoreRule: g.scoreRule,
   });
 }
 

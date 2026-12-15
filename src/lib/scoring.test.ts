@@ -28,12 +28,13 @@ function kveld(meetingId: number, order: string[], gameMasterId: string | null =
   };
 }
 
-function mellom(beforeMeetingNumber: number, order: string[]): ScoringGame {
+function mellom(beforeMeetingNumber: number, order: string[], countsForBonus = true): ScoringGame {
   return {
     id: ++gameId,
     kind: "mellomspill",
     meetingId: null,
     beforeMeetingNumber,
+    countsForBonus,
     gameMasterId: null,
     results: order.map((playerId, i) => ({ playerId, placement: i + 1 })),
   };
@@ -238,6 +239,23 @@ describe("computeStandings", () => {
     const s = byId(computeStandings(input({ meetings, games })));
     // a: m1=1, m2=0 present, m3=0 absent, m4=1
     expect(s.a.meetingScores.find((m) => m.dropped)?.meetingNumber).toBe(3);
+  });
+
+  it("includes between-meeting scores when their linked meeting has started, not before", () => {
+    const games = [{ ...mellom(1, ["a", "b"]), countsForBonus: true }];
+    const planned = byId(computeStandings(input({ meetings: [meeting(1, [], "planlagt")], games })));
+    expect(planned.a.bonus).toBe(0);
+    const live = byId(computeStandings(input({ meetings: [meeting(1, [], "live")], games })));
+    expect(live.a.bonus).toBe(3);
+  });
+
+  it("keeps preference and forecast games out of season points", () => {
+    const games = [
+      { ...mellom(1, ["a", "b"]), countsForBonus: false },
+    ];
+    const s = byId(computeStandings(input({ meetings: [meeting(1)], games })));
+    expect(s.a.bonus).toBe(0);
+    expect(s.a.placementCounts).toEqual([]);
   });
 
   it("never drops mellomspill bonus or adjustments", () => {

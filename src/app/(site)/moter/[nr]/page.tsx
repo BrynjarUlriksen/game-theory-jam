@@ -2,8 +2,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Agenda } from "@/components/agenda";
 import { GameResults } from "@/components/game-results";
-import { MeetingInfo } from "@/components/meeting-info";
 import { Loading, StatusPill } from "@/components/ui";
+import { MeetingInfo } from "@/components/meeting-info";
 import { playerName } from "@/config/players";
 import { isRevealed, loadAll, meetingTheoryRevealed, publicAgendaFor, toScoringInput } from "@/lib/data";
 import { formatDate } from "@/lib/format";
@@ -17,21 +17,10 @@ async function Meeting({ params }: { params: PageProps<"/moter/[nr]">["params"] 
 
   // Only games with results: unplayed games (e.g. secret round 2) stay hidden.
   const games = data.games.filter((g) => g.meetingId === m.id && g.results.length > 0);
-  // Mellomspill is played before the meeting, so its results show even before the meeting is revealed.
+  // Between-meeting results reveal at the linked meeting, never in the agenda.
   const mellomspill = data.games.filter(
-    (g) => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number && (g.status !== "planlagt" || g.results.length > 0),
+    (g) => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number && g.status === "ferdig",
   );
-  const mellomspillSection =
-    mellomspill.length > 0 ? (
-      <section id="mellomspill" className="mb-8 scroll-mt-24">
-        <h2 className="mb-3 text-2xl font-semibold">Mellomspill før møtet</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {mellomspill.map((g) => (
-            <GameResults key={g.id} game={g} />
-          ))}
-        </div>
-      </section>
-    ) : null;
   const standings = computeStandings(toScoringInput(data));
   const meetingScores = standings
     .map((s) => ({ playerId: s.playerId, score: s.meetingScores.find((x) => x.meetingId === m.id) }))
@@ -48,7 +37,6 @@ async function Meeting({ params }: { params: PageProps<"/moter/[nr]">["params"] 
           </div>
           {m.theme && <p className="mt-3 text-burgunder-50">{m.theme}</p>}
         </div>
-        {mellomspillSection}
         <MeetingInfo meeting={m} showTheory={meetingTheoryRevealed(data, m)} />
       </>
     );
@@ -79,9 +67,19 @@ async function Meeting({ params }: { params: PageProps<"/moter/[nr]">["params"] 
           </section>
         ) : null;
       })()}
-
-
-      {mellomspillSection}
+      {mellomspill.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-3 text-2xl font-semibold">Mellomspill</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {mellomspill.map((g) => (
+              <div key={g.id}>
+                <GameResults game={g} />
+                {g.theory && <p className="mt-2 whitespace-pre-line text-sm text-burgunder-50">{g.theory}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {games.length > 0 && (
         <section className="mb-8">

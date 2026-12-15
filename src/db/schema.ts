@@ -39,6 +39,7 @@ export const meeting = pgTable("meeting", {
   taskUrl: text("task_url"),
   /** Agenda item happening now; secret items become public while current. */
   currentAgendaItemId: integer("current_agenda_item_id"),
+  recapGameId: integer("recap_game_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -102,6 +103,14 @@ export const game = pgTable(
     lowerWins: boolean("lower_wins").notNull().default(false),
     /** How reported answers become placements, see lib/evening.ts scoreRules. Null = sum of scores. */
     scoreRule: text("score_rule"),
+    foodOptions: jsonb("food_options").$type<string[]>(),
+    orderedFood: text("ordered_food"),
+    /** Whether placements contribute bonus points. */
+    countsForBonus: boolean("counts_for_bonus").notNull().default(true),
+    /** Optional revealed outcome for event-based prediction games. */
+    outcome: boolean("outcome"),
+    /** Post-game explanation, revealed with mellemspill results. */
+    theory: text("theory"),
     /** Who plays whom: player ids per group. Null = no split. */
     groups: jsonb("groups").$type<string[][]>(),
     play: text("play"),
@@ -111,6 +120,13 @@ export const game = pgTable(
   },
   (t) => [index("game_meeting_idx").on(t.meetingId)],
 );
+
+export const foodBallot = pgTable("food_ballot", {
+  gameId: integer("game_id").notNull().references(() => game.id, { onDelete: "cascade" }),
+  playerId: text("player_id").notNull(),
+  vote: text("vote").notNull(),
+  prediction: text("prediction").notNull(),
+}, t => [primaryKey({ columns: [t.gameId, t.playerId] })]);
 
 export const gamePlayer = pgTable(
   "game_player",

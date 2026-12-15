@@ -1,10 +1,9 @@
 import { PageTitle } from "@/components/ui";
-import { dropRules, mellomspillPlacementPoints } from "@/config/rules";
+import { dropRules } from "@/config/rules";
 
 export const metadata = { title: "Regler | Game Theory Jam" };
 
 export default function RulesPage() {
-  const [b1, b2, b3] = mellomspillPlacementPoints;
   return (
     <>
       <PageTitle title="Regler" />
@@ -21,15 +20,6 @@ export default function RulesPage() {
           </div>
         </section>
 
-        <section className="rounded-[var(--radius-card)] bg-gull p-5">
-          <h2 className="mb-3 text-2xl font-semibold">Mellomspill</h2>
-          <div className="flex flex-wrap gap-2">
-            <span className="pill bg-korall text-white">1.: +{b1} p</span>
-            <span className="pill bg-lys-krem text-burgunder">2.: +{b2} p</span>
-            <span className="pill bg-lys-krem text-burgunder">3.: +{b3} p</span>
-          </div>
-        </section>
-
         {dropRules.length > 0 && (
         <section className="card">
           <h2 className="mb-3 text-2xl font-semibold">Stryk</h2>
@@ -39,7 +29,6 @@ export default function RulesPage() {
                 Etter {r.afterMeetings} møter: {r.drop} dårligste strykes
               </li>
             ))}
-            <li>Mellomspill strykes aldri</li>
           </ul>
         </section>
         )}

@@ -7,8 +7,8 @@ describe("evening steps", () => {
 
   it("follows the agreed order", () => {
     expect(items.map((a) => `${a.kind}${a.round ?? ""}`)).toEqual([
-      "intro",
       "mellomspill",
+      "intro",
       "oppgave1",
       "spill1",
       "resultat1",
@@ -27,10 +27,10 @@ describe("evening steps", () => {
   });
 
   it("moves forward and back, null at the ends", () => {
-    expect(moveStep(items, null, 1)?.kind).toBe("intro");
+    expect(moveStep(items, null, 1)?.kind).toBe("mellomspill");
     expect(moveStep(items, null, -1)).toBeNull();
-    expect(moveStep(items, items[0].id, 1)?.kind).toBe("mellomspill");
-    expect(moveStep(items, items[1].id, -1)?.kind).toBe("intro");
+    expect(moveStep(items, items[0].id, 1)?.kind).toBe("intro");
+    expect(moveStep(items, items[1].id, -1)?.kind).toBe("mellomspill");
     expect(moveStep(items, items.at(-1)!.id, 1)).toBeNull();
   });
 });

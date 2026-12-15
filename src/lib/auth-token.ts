@@ -23,7 +23,8 @@ function credential(scope: Scope): string | null {
 }
 
 async function hmac(message: string): Promise<string> {
-  const secret = process.env.COOKIE_SECRET || "gtj-dev-secret";
+  const secret = process.env.COOKIE_SECRET || (process.env.NODE_ENV === "production" ? null : "gtj-dev-secret");
+  if (!secret) throw new Error("COOKIE_SECRET mangler");
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
@@ -56,9 +57,14 @@ export async function verifyToken(scope: Scope, token: string | undefined): Prom
 
 /** Only allow local paths as post-login redirect targets. */
 export function safeNext(next: unknown, fallback = "/"): string {
-  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//")
+  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") && !/\s/.test(next)
     ? next
     : fallback;
+}
+
+/** A personal login can only resume the input screen for a specific meeting. */
+export function playerNext(next: unknown): string {
+  return typeof next === "string" && /^\/meg\?mote=[1-9]\d*$/.test(next) ? next : "/meg";
 }
 
 /** Player cookie value: "<id>.<hmac over id and PIN>". A new PIN logs the player out. */
