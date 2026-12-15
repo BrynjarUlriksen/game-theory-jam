@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { deleteReport, leavePlayer } from "@/app/player-actions";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { DilemmaForm } from "@/components/dilemma-form";
 import { FoodForm } from "@/components/food-form";
 import { ReportForm } from "@/components/report-form";
 import { Wordmark } from "@/components/site-chrome";
@@ -27,6 +28,13 @@ async function Me({ searchParams }: Props) {
       <h1 className="text-3xl font-semibold">{playerName(me)}</h1>
       {prompts.map(g => {
         const rule = isScoreRule(g.scoreRule) ? scoreRules[g.scoreRule] : null;
+        if (g.scoreRule === "dilemma") return g.decisions.length ? (
+          <section key={g.id} className="card flex flex-col gap-4">
+            <h2 className="text-2xl font-semibold">{g.name}</h2>
+            {g.rulesText && <p className="whitespace-pre-line text-sm">{g.rulesText}</p>}
+            {g.decisions.map(d => <DilemmaForm key={d.opponentId} gameId={g.id} name={playerName(d.opponentId)} decision={d} />)}
+          </section>
+        ) : null;
         if (g.scoreRule === "matvalg") return <section key={g.id} className="card flex flex-col gap-4">
           <h2 className="text-2xl font-semibold">{g.name}</h2>
           <FoodForm gameId={g.id} menu={g.foodOptions ?? []} ballot={g.ballot} />

@@ -5,6 +5,7 @@ import { revealRecap, saveAttendance, setCurrentAgendaItem, setGameStatus, stepM
 import { AdminTitle } from "@/components/admin-ui";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FormatPills } from "@/components/format";
+import { DilemmaProgress } from "@/components/dilemma-progress";
 import { GroupEditor } from "@/components/group-editor";
 import { Loading, StatusPill } from "@/components/ui";
 import { playerName, players } from "@/config/players";
@@ -36,10 +37,12 @@ function GamePanel({ g, presentCount }: { g: GameWithData; presentCount: number 
         </Link>
       </div>
       <FormatPills play={g.play} medium={g.medium} />
-      {g.kind === "kveld" && (
+      {g.scoreRule === "dilemma" ? (
+        <DilemmaProgress progress={g.dilemmaProgress} />
+      ) : g.kind === "kveld" && (
         <GroupEditor gameId={g.id} groups={g.groups} names={names} defaultSize={defaultGroupSize(g.play, presentCount)} gameMasterId={g.gameMasterId} />
       )}
-      {g.participantIds.length > 0 && (
+      {g.scoreRule !== "dilemma" && g.participantIds.length > 0 && (
         <div className="text-sm font-semibold tabular-nums">
           Rapportert {g.participantIds.filter((p) => reported.has(p)).length} / {g.participantIds.length}
         </div>

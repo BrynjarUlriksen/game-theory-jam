@@ -551,6 +551,7 @@ export function gamesFromTemplate(t: GameTemplate) {
   return [t.round1, t.round2].map((r, i) => ({
     name: r.game,
     mode: gameModeFor(r),
+    scoreRule: t.id === "svik-eller-samarbeid" && i === 0 ? "dilemma" : null,
     order: i + 1,
     rulesText: r.body,
     play: r.play,

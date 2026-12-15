@@ -11,7 +11,8 @@ import { isScoreRule, placementsByRule, placementsFromScores } from "./evening";
  */
 export async function syncResults(gameId: number) {
   const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
-  if (!g || g.scoreRule === "matvalg") return; // Food bonuses derive directly from locked ballots.
+  // Ballots and paired moves settle separately from numeric reports.
+  if (!g || g.scoreRule === "matvalg" || g.scoreRule === "dilemma") return;
   const rows = await db
     .select()
     .from(t.gameScore)

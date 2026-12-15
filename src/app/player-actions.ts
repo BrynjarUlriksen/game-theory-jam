@@ -12,6 +12,7 @@ import { audit } from "@/lib/audit";
 import { currentPlayer, requirePlayer, verifyPlayerPin } from "@/lib/auth";
 import { ADMIN_COOKIE, COOKIE_MAX_AGE, PLAYER_COOKIE, SITE_COOKIE, makePlayerToken, playerNext } from "@/lib/auth-token";
 import { parseScore, type ScoreRule, type ScoreRuleInput, scoreRules, isScoreRule } from "@/lib/evening";
+import { submitDilemma } from "@/lib/dilemma-store";
 import { syncResults } from "@/lib/results";
 
 export type PlayerLoginState = { error?: string };
@@ -64,6 +65,14 @@ export async function reportScores(gameId: number, _: ReportState, f: FormData):
   const me = await requirePlayer();
   const [g] = await openPromptsFor(me, gameId);
   if (!g) return { error: "Ingen åpen oppgave." };
+
+  if (g.scoreRule === "dilemma") {
+    const status = await submitDilemma(gameId, me, String(f.get("opponent") ?? ""), String(f.get("move") ?? ""));
+    if (status === "invalid") return { error: "Ugyldig valg eller stengt spill." };
+    if (status !== "locked") await audit("score.report", { gameId, reportedBy: me });
+    refresh();
+    return { ok: status === "saved" ? "Lagret" : "Låst" };
+  }
 
   if (g.scoreRule === "matvalg") {
     const vote = String(f.get("vote") ?? "");

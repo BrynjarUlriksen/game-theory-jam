@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FormatPills } from "@/components/format";
+import { DilemmaProgress } from "@/components/dilemma-progress";
 import { ScreenBoard } from "@/components/screen-board";
 import { formatDate } from "@/lib/format";
 import { Wordmark } from "@/components/site-chrome";
@@ -154,7 +155,9 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
         <div className="grid grid-cols-[1fr_auto] items-start gap-16">
           <Big kicker={`Spill · runde ${item.round ?? ""}`} title={game?.name ?? item.title}>
             <FormatPills play={item.play ?? game?.play} medium={item.medium ?? game?.medium} large />
-            {game?.groups ? (
+            {game?.scoreRule === "dilemma" ? (
+              <div className="text-3xl"><DilemmaProgress progress={game.dilemmaProgress} /></div>
+            ) : game?.groups ? (
               <>
                 <div className="text-3xl font-semibold tabular-nums">
                   Rapportert: {players.filter((p) => reported.has(p)).length} / {players.length}

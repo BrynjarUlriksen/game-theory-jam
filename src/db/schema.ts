@@ -121,6 +121,14 @@ export const game = pgTable(
   (t) => [index("game_meeting_idx").on(t.meetingId)],
 );
 
+// One move per opponent. The reciprocal row locks both moves.
+export const dilemmaMove = pgTable("dilemma_move", {
+  gameId: integer("game_id").notNull().references(() => game.id, { onDelete: "cascade" }),
+  playerId: text("player_id").notNull(),
+  opponentId: text("opponent_id").notNull(),
+  cooperate: boolean("cooperate").notNull(),
+}, t => [primaryKey({ columns: [t.gameId, t.playerId, t.opponentId] })]);
+
 export const foodBallot = pgTable("food_ballot", {
   gameId: integer("game_id").notNull().references(() => game.id, { onDelete: "cascade" }),
   playerId: text("player_id").notNull(),

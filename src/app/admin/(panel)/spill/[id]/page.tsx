@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { chooseFood, saveFoodMenu, deleteGame, fillGameFromAttendance, saveResults, updateGame } from "@/app/admin/actions";
 import { AdminTitle, DangerButton } from "@/components/admin-ui";
+import { DilemmaProgress } from "@/components/dilemma-progress";
 import { GameResults } from "@/components/game-results";
 import { FormatSelects } from "@/components/format";
 import { Loading } from "@/components/ui";
@@ -47,13 +48,15 @@ async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params
         <section className="card">
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <h2 className="text-xl font-semibold">Spillere og plasseringer</h2>
-            {meeting && (
+            {meeting && (g.scoreRule !== "dilemma" || !g.dilemmaProgress.some(p => p.submitted)) && (
               <form action={fillGameFromAttendance.bind(null, g.id)} className="ml-auto">
                 <button className="btn-outline btn-sm">Hent oppmøte</button>
               </form>
             )}
           </div>
-          {isMellomspill ? (
+          {g.scoreRule === "dilemma" ? (
+            <DilemmaProgress progress={g.dilemmaProgress} />
+          ) : isMellomspill ? (
             <div className="w-full">
               <div className="mb-3 text-sm text-burgunder-50">{g.scoreRule === "matvalg" ? g.foodRespondents.length : g.scores.length} svar · {g.results.length} rangert</div>
               {g.scoreRule === "matvalg" && g.foodRespondents.map(id => <p key={id}>{playerName(id)}</p>)}
@@ -192,7 +195,7 @@ async function Game({ params }: { params: PageProps<"/admin/spill/[id]">["params
             ) : (
               <label>
                 <span className="label">Spilleder</span>
-                <select name="gameMasterId" defaultValue={g.gameMasterId ?? ""} className="input">
+                <select name="gameMasterId" disabled={g.dilemmaProgress.some(p => p.submitted > 0)} defaultValue={g.gameMasterId ?? ""} className="input">
                   <option value="">Ingen</option>
                   {players.map((p) => (
                     <option key={p.id} value={p.id}>

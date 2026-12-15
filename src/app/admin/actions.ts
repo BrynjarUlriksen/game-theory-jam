@@ -171,7 +171,14 @@ export async function updateGame(id: number, f: FormData) {
     gameMasterId: existing.kind === "kveld" ? player(str(f, "gameMasterId")) : null,
     beforeMeetingNumber: existing.kind === "mellomspill" ? int(f, "beforeMeetingNumber") : null,
   };
-  await db.update(t.game).set(values).where(eq(t.game.id, id));
+  await db.transaction(async tx => {
+    if (existing.scoreRule === "dilemma") {
+      const [current] = await tx.select().from(t.game).where(eq(t.game.id, id)).for("update");
+      const [started] = await tx.select({ id: t.dilemmaMove.gameId }).from(t.dilemmaMove).where(eq(t.dilemmaMove.gameId, id)).limit(1);
+      if (started) values.gameMasterId = current.gameMasterId;
+    }
+    await tx.update(t.game).set(values).where(eq(t.game.id, id));
+  });
   if (existing.kind === "mellomspill" && values.status === "ferdig") await syncResults(id);
   await audit("game.update", { id, ...values });
   refresh();
@@ -191,6 +198,8 @@ export async function deleteGame(id: number) {
  */
 export async function saveResults(gameId: number, f: FormData) {
   await requireAdmin();
+  const [game] = await db.select().from(t.game).where(eq(t.game.id, gameId));
+  if (!game || game.scoreRule === "dilemma") throw new Error("Automatisk poengberegning");
   const played = playerIds.filter((id) => f.get(`played:${id}`) === "on");
   const results = played.flatMap((playerId) => {
     const placement = int(f, `placement:${playerId}`);
@@ -425,8 +434,15 @@ export async function fillGameFromAttendance(gameId: number) {
     .select({ playerId: t.meetingPlayer.playerId })
     .from(t.meetingPlayer)
     .where(and(eq(t.meetingPlayer.meetingId, g.meetingId), eq(t.meetingPlayer.present, true)));
-  await db.delete(t.gamePlayer).where(eq(t.gamePlayer.gameId, gameId));
-  if (present.length) await db.insert(t.gamePlayer).values(present.map((p) => ({ gameId, playerId: p.playerId })));
+  await db.transaction(async tx => {
+    await tx.select({ id: t.game.id }).from(t.game).where(eq(t.game.id, gameId)).for("update");
+    if (g.scoreRule === "dilemma") {
+      const [started] = await tx.select({ id: t.dilemmaMove.gameId }).from(t.dilemmaMove).where(eq(t.dilemmaMove.gameId, gameId)).limit(1);
+      if (started) throw new Error("Spillerlisten er låst.");
+    }
+    await tx.delete(t.gamePlayer).where(eq(t.gamePlayer.gameId, gameId));
+    if (present.length) await tx.insert(t.gamePlayer).values(present.map(p => ({ gameId, playerId: p.playerId })));
+  });
   await audit("game.fillFromAttendance", { gameId, players: present.map((p) => p.playerId) });
   refresh();
 }
@@ -490,6 +506,7 @@ export async function shuffleGroups(gameId: number, f: FormData) {
   const { hostPlays, splitGroups } = await import("@/lib/evening");
   const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
   if (!g) throw new Error("Spillet finnes ikke");
+  if (g.scoreRule === "dilemma") throw new Error("Alle møter alle.");
   const size = Math.max(1, Number(f.get("size")) || 2);
   const present = await groupPool({ ...g, gameMasterId: null });
   // Another player set as game master by hand keeps that role; the host rule only applies otherwise.
@@ -516,7 +533,7 @@ export async function shuffleGroups(gameId: number, f: FormData) {
 export async function movePlayerToGroup(gameId: number, playerId: string, f: FormData) {
   await requireAdmin();
   const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
-  if (!g?.groups) return;
+  if (!g?.groups || g.scoreRule === "dilemma") return;
   const to = Number(f.get("to"));
   const groups = g.groups.map((x) => x.filter((id) => id !== playerId));
   if (to >= groups.length) groups.push([playerId]);

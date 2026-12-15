@@ -59,3 +59,4 @@ s=await html('/admin/logg',host);contains(s,'score.report');absent(s,'836219');
 console.log('PASS historical audit log redacts answer');
 JS
 if [[ ${MATVALG_BROWSER:-0} == 1 ]]; then node scripts/matvalg-smoke.cjs; fi
+if [[ ${DILEMMA_BROWSER:-0} == 1 ]]; then node scripts/dilemma-smoke.cjs; fi

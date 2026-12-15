@@ -23,6 +23,7 @@ export type GameWithData = t.Game & {
   participantIds: string[];
   food: Pick<ReturnType<typeof foodResult>, "tally" | "top"> | null;
   foodRespondents: string[];
+  dilemmaProgress: { playerId: string; submitted: number }[];
   results: t.Result[];
   /** Reported score rows from phones. */
   scores: ReturnType<typeof hostGameView>["scores"];
@@ -38,7 +39,7 @@ export type AllData = {
 
 export async function loadAll(): Promise<AllData> {
   await requireAdmin();
-  const [meetings, mp, games, gp, results, adjustments, agenda, scores, ballots] = await Promise.all([
+  const [meetings, mp, games, gp, results, adjustments, agenda, scores, ballots, moves] = await Promise.all([
     db.select().from(t.meeting).orderBy(asc(t.meeting.number)),
     db.select().from(t.meetingPlayer),
     db.select().from(t.game).orderBy(asc(t.game.order), asc(t.game.id)),
@@ -48,6 +49,7 @@ export async function loadAll(): Promise<AllData> {
     db.select().from(t.agendaItem).orderBy(asc(t.agendaItem.order), asc(t.agendaItem.id)),
     db.select().from(t.gameScore).orderBy(asc(t.gameScore.createdAt), asc(t.gameScore.id)),
     db.select().from(t.foodBallot),
+    db.select({ gameId: t.dilemmaMove.gameId, playerId: t.dilemmaMove.playerId }).from(t.dilemmaMove),
   ]);
 
   const attendance = new Map<number, Set<string>>();
@@ -61,13 +63,17 @@ export async function loadAll(): Promise<AllData> {
     agenda,
     attendance,
     games: games.map(g => {
+      const participantIds = gp.filter(p => p.gameId === g.id).map(p => p.playerId);
       const votes = ballots.filter(b => b.gameId === g.id);
       const food = g.scoreRule === "matvalg" && g.status === "ferdig" ? foodResult(g.foodOptions ?? [], votes) : null;
       return {
       ...g,
       food: food ? { tally: food.tally, top: food.top } : null,
       foodRespondents: votes.map(b => b.playerId),
-      participantIds: gp.filter((x) => x.gameId === g.id).map((x) => x.playerId),
+      participantIds,
+      dilemmaProgress: g.scoreRule !== "dilemma" ? [] : participantIds.filter(id => id !== g.gameMasterId).map(playerId => ({
+        playerId, submitted: moves.filter(r => r.gameId === g.id && r.playerId === playerId).length,
+      })),
       ...hostGameView(g, scores.filter((x) => x.gameId === g.id),
         food ? food.points.map(p => ({ gameId: g.id, playerId: p.playerId, placement: p.points === 3 ? 1 : 2, rawValue: null }))
           : results.filter((r) => r.gameId === g.id).sort((a, b) => a.placement - b.placement)),
