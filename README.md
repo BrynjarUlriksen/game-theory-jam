@@ -18,13 +18,19 @@ Other modes:
 pnpm dev:fresh   # keep current local data
 pnpm db:demo     # reset local DB to the fake season (5 done, 1 live, mellomspill, adjustment)
 pnpm db:reset    # wipe local DB + empty season (local only)
-pnpm db:seed     # empty season: 8 planned meetings + first mellomspill (skips if meetings exist)
+pnpm db:seed     # empty season: 12 planned meetings + linked mellomspill (skips if meetings exist)
 pnpm db:down     # stop Postgres (data stays in the docker volume)
 ```
 
 `db:demo` wipes every table and refuses any host other than localhost, so it never touches Neon.
 
 Host: open `/admin/inn` with `ADMIN_PIN`. Players: open `/meg` with a personal PIN. Use `/meg?mote=1` for the meeting 1 invitation. The old shared site PIN does not grant access.
+
+## Run an evening
+
+Use /admin. Open the projector with Åpne storskjerm. Close voting, check attendance and click Start kvelden. The projector shows the question first. Use Vis resultat, then Vis teori. The host page controls phone input, pairs and results. Use Avansert for corrections.
+
+New meetings use the code in src/config/games.ts. Start saves that evening’s rules, games and slides. Existing live and finished meetings keep their saved program. Ballots stay separate because they open before the meeting.
 
 ## Environment variables
 
@@ -45,7 +51,7 @@ Changing `ADMIN_PIN` ends host sessions. Changing a player PIN ends that player�
 | `pnpm test`        | Run the scoring unit tests (vitest).                    |
 | `pnpm db:generate` | Make a new migration in `drizzle/` from `src/db/schema.ts`. |
 | `pnpm db:migrate`  | Apply migrations to `DATABASE_URL`.                     |
-| `pnpm db:seed`     | Insert the 8 planned meetings and the first mellomspill. Skips when meetings exist. |
+| `pnpm db:seed`     | Insert 12 planned meetings and their mellomspill. Skips when meetings exist. |
 
 ## Structure
 
