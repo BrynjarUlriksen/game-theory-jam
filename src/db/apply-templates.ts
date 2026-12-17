@@ -5,8 +5,7 @@ import postgres from "postgres";
 import { agendaFromTemplate, gameTemplates, meetingInfoFromTemplate } from "../config/games";
 import { agendaItem, meeting } from "./schema";
 
-// Rewrites agenda and info for planned meetings from the template with the same title.
-// Games and results are left alone. Safe to run against prod after template changes.
+// Legacy custom plans only. Standard meetings build their program at Start.
 
 async function main() {
   const url = process.env.DATABASE_URL;
@@ -16,6 +15,7 @@ async function main() {
   const planned = await db.select().from(meeting).where(eq(meeting.status, "planlagt"));
   let n = 0;
   for (const m of planned) {
+    if (m.templateId) continue; // Start builds both games and slides for these meetings.
     const tpl = gameTemplates.find((t) => t.title === m.title);
     if (!tpl) continue;
     await db.transaction(async (tx) => {

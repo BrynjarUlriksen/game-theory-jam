@@ -29,7 +29,7 @@ export const roundMath: Record<string, { 1: TheoryMath; 2: TheoryMath }> = {
     },
     2: {
       steps: [
-        "Etter hver runde: terning, 6 betyr slutt. Sannsynlighet for en runde til: δ = 5/6.",
+        "Regneeksempel: Samme par fortsetter med sannsynlighet δ = 5/6. I kveld bestemmer spillederen når vi stopper og bytter par.",
         "Strategi: samarbeid til motspilleren svikter, svik for alltid etterpå (grim trigger).",
         "Samarbeid hele veien: 3 + 3δ + 3δ² + … = 3/(1 − δ) = 18.",
         "Svik nå: 5 i dag, så 1 per runde: 5 + δ/(1 − δ) = 5 + 5 = 10.",

@@ -1,3 +1,4 @@
+import { meanTheory } from "../lib/mean-recap";
 import { foodRules, foodTheory } from "../lib/matvalg";
 import type { ScoreRule } from "@/lib/evening";
 
@@ -27,6 +28,9 @@ export type Round = {
   game: string;
   play: Play;
   medium: Medium;
+  /** Stable reference to worked math when the exercises change order. */
+  theorySlot?: 1 | 2;
+  scoreRule?: "dilemmaRepeated" | "dilemma";
   /** What happens, as told to the players. */
   body: string;
   /** The game-theory concept the round teaches. */
@@ -34,7 +38,7 @@ export type Round = {
   /** What the theory predicts vs what usually happens. */
   theory: string;
   /** The same situation in consulting/corporate life. */
-  case: string;
+  case?: string;
 };
 
 export type GameTemplate = {
@@ -51,25 +55,27 @@ export const gameTemplates: GameTemplate[] = [
   {
     id: "svik-eller-samarbeid",
     title: "Svik eller samarbeid",
-    theme: "Dominant strategi + gjentatte spill",
-    summary: "Samarbeide eller svike? Vi spiller fangens dilemma, først én gang og så om igjen.",
+    theme: "Gjentatte spill + dominant strategi",
+    summary: "Kan du stole på den som sitter overfor deg? Dere spiller fangens dilemma i par.",
     round1: {
-      game: "Fangens dilemma",
-      play: "rundbord",
-      medium: "app",
-      body: "Alle møter alle. Velg samarbeid eller svik i skjul.\nBegge samarbeider: 3 hver. Begge svik: 1 hver. Én sviker: 5 til svikeren, 0 til den andre.",
-      principle: "Dominant strategi",
-      theory: "Svik gir mer uansett hva den andre gjør. Da svikter begge og får 1, når begge kunne fått 3. (Svik, svik) er eneste Nash-likevekt.",
-      case: "To konsulenthus på samme anbud. Begge kutter pris og sitter igjen med null margin.",
-    },
-    round2: {
       game: "Fangens dilemma, gjentatt",
       play: "1v1",
       medium: "app",
-      body: "Samme spill mot samme person. Etter hver runde kaster vi terning: 6 betyr slutt. Dere får snakke sammen.",
+      scoreRule: "dilemmaRepeated",
+      theorySlot: 2,
+      body: "Sett dere sammen to og to. Snakk sammen, og velg så samarbeid eller svik i skjul.\nBegge samarbeider: 3 hver. Begge sviker: 1 hver. Én sviker: 5 til svikeren, 0 til den andre.\nSpillederen kan beholde parene, bytte par eller stoppe. Gevinstene summeres.",
       principle: "Gjentatte spill",
-      theory: "Når ingen vet hvilken runde som er den siste, kan samarbeid være en likevekt. Svik i dag blir straffet i morgen. Tit-for-tat vant Axelrods turnering: start snilt, gjør det motparten gjorde sist.",
-      case: "Fast kunde vs engangsoppdrag. Med en fast kunde lønner det seg ikke å ta for mye betalt i dag.",
+      theory: "Svik kan gi mer nå, men koste deg samarbeid neste gang. Hva var et løfte verdt da dere kunne møtes igjen?",
+    },
+    round2: {
+      game: "Alle mot alle",
+      play: "rundbord",
+      medium: "app",
+      scoreRule: "dilemma",
+      theorySlot: 1,
+      body: "Velg samarbeid eller svik i skjul én gang mot hver av de andre.\nBegge samarbeider: 3 hver. Begge sviker: 1 hver. Én sviker: 5 til svikeren, 0 til den andre.",
+      principle: "Dominant strategi",
+      theory: "I én enkelt duell gir svik høyere gevinst uansett hva den andre velger. Begge sviker i den eneste Nash-likevekten. Påvirket det som skjedde tidligere i kveld, hvem du stolte på?",
     },
   },
   {
@@ -366,7 +372,7 @@ export const mellomspillTemplates: MellomspillTemplate[] = [
     scoreRule: "snitt34",
     points: "bonus",
     principle: "Iterert eliminering",
-    theory: "Over 750 kan aldri vinne. Da kan ikke over 562 vinne, og så videre. Eneste Nash-likevekt er 0. Snittet sier hvor mange steg gruppa faktisk tenker.",
+    theory: meanTheory,
     before: 1,
   },
   {
@@ -489,7 +495,7 @@ export function getTemplate(id: string) {
 
 export const gameModeFor = (r: Round) => (r.medium === "app" ? ("mobil" as const) : ("manuell" as const));
 
-const theoryText = (r: Round) => `${r.principle}\n${r.theory}\nCase: ${r.case}`;
+const theoryText = (r: Round) => [r.principle, r.theory, r.case && `Case: ${r.case}`].filter(Boolean).join("\n");
 
 /**
  * Standard evening agenda from a template. One step per screen:
@@ -497,12 +503,12 @@ const theoryText = (r: Round) => `${r.principle}\n${r.theory}\nCase: ${r.case}`;
  * The first step reveals closed between-meeting games; no submissions on the projector. Theory and round 2 are secret, so nobody sees answers before playing.
  */
 export function agendaFromTemplate(t: GameTemplate) {
-  const base = { body: null, theory: null, secret: false, play: null, medium: null, theoryRef: null, round: null };
+  const base = { body: null, theory: null, secret: false, play: null, medium: null, theoryRef: null, round: null, recapId: null };
   const r1 = { play: t.round1.play, medium: t.round1.medium, round: 1 };
   const r2 = { play: t.round2.play, medium: t.round2.medium, round: 2 };
   return [
     { ...base, order: 0, time: "17:00", kind: "mellomspill", title: "Mellomspill" },
-    { ...base, order: 1, time: "17:00", kind: "intro", title: "Velkommen", body: t.summary },
+    { ...base, order: 1, time: "17:20", kind: "intro", title: "Velkommen", body: t.summary },
     { ...base, order: 2, time: "17:30", kind: "oppgave", title: `Oppgave: ${t.round1.game}`, body: t.round1.body, ...r1 },
     { ...base, order: 3, time: "17:40", kind: "spill", title: `Spill: ${t.round1.game}`, ...r1 },
     { ...base, order: 4, time: "18:00", kind: "resultat", title: "Resultat", ...r1 },
@@ -513,24 +519,18 @@ export function agendaFromTemplate(t: GameTemplate) {
       kind: "teori",
       title: `Teori: ${t.round1.principle}`,
       theory: theoryText(t.round1),
-      theoryRef: `${t.id}:1`,
+      theoryRef: `${t.id}:${t.round1.theorySlot ?? 1}`,
       secret: true,
     },
     { ...base, order: 6, time: "18:35", kind: "oppgave", title: `Oppgave: ${t.round2.game}`, body: t.round2.body, secret: true, ...r2 },
     { ...base, order: 7, time: "18:40", kind: "spill", title: `Spill: ${t.round2.game}`, secret: true, ...r2 },
+    { ...base, order: 8, time: "19:00", kind: "resultat", title: "Resultat", secret: true, ...r2 },
     {
-      ...base,
-      order: 8,
-      time: "19:00",
-      kind: "resultat",
-      title: "Resultat",
-      theory: theoryText(t.round2),
-      theoryRef: `${t.id}:2`,
-      secret: true,
-      ...r2,
+      ...base, order: 9, time: "19:05", kind: "teori", title: `Teori: ${t.round2.principle}`,
+      theory: theoryText(t.round2), theoryRef: `${t.id}:${t.round2.theorySlot ?? 2}`, secret: true,
     },
-    { ...base, order: 9, time: "19:10", kind: "vinner", title: "Dagens vinner" },
-    { ...base, order: 10, time: "19:15", kind: "ledertavle", title: "Ledertavle" },
+    { ...base, order: 10, time: "19:10", kind: "vinner", title: "Dagens vinner" },
+    { ...base, order: 11, time: "19:15", kind: "ledertavle", title: "Ledertavle" },
   ];
 }
 
@@ -542,7 +542,7 @@ export function meetingInfoFromTemplate(t: GameTemplate) {
     summary: t.summary,
     rules: t.round1.body,
     theory: theoryText(t.round1),
-    theoryRef: `${t.id}:1`,
+    theoryRef: `${t.id}:${t.round1.theorySlot ?? 1}`,
   };
 }
 
@@ -551,7 +551,7 @@ export function gamesFromTemplate(t: GameTemplate) {
   return [t.round1, t.round2].map((r, i) => ({
     name: r.game,
     mode: gameModeFor(r),
-    scoreRule: t.id === "svik-eller-samarbeid" && i === 0 ? "dilemma" : null,
+    scoreRule: r.scoreRule ?? null,
     order: i + 1,
     rulesText: r.body,
     play: r.play,

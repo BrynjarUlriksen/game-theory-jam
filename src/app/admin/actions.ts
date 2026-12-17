@@ -10,6 +10,9 @@ import { agendaFromTemplate, gamesFromTemplate, getTemplate, media, meetingInfoF
 import { defaultFoods, foodResult, parseMenu } from "@/lib/matvalg";
 import { audit } from "@/lib/audit";
 import { requireAdmin } from "@/lib/auth";
+import { changePairs, isDilemma, repeatedRule, validPairs } from "@/lib/dilemma";
+import { startPresentation } from "@/lib/start-presentation";
+import { moveStep } from "@/lib/evening";
 import { syncResults } from "@/lib/results";
 
 // Every admin write: requireAdmin() first, audit() after.
@@ -161,7 +164,7 @@ export async function updateGame(id: number, f: FormData) {
     name: required(str(f, "name"), "Navn"),
     mode: oneOf(str(f, "mode"), gameModes, "manuell"),
     order: int(f, "order") ?? 0,
-    ...(existing.scoreRule === "matvalg" ? {} : { status: oneOf(str(f, "status"), gameStatuses, "planlagt") }),
+    ...(existing.scoreRule === "matvalg" || existing.scoreRule === repeatedRule ? {} : { status: oneOf(str(f, "status"), gameStatuses, "planlagt") }),
     rulesText: existing.kind === "mellomspill" ? (template?.rules ?? str(f, "rulesText")) : str(f, "rulesText"),
     ...formatFields(f),
     scoreRule: existing.kind === "mellomspill" ? template?.scoreRule ?? (str(f, "template") ? "highest" : existing.scoreRule) : existing.scoreRule,
@@ -172,10 +175,11 @@ export async function updateGame(id: number, f: FormData) {
     beforeMeetingNumber: existing.kind === "mellomspill" ? int(f, "beforeMeetingNumber") : null,
   };
   await db.transaction(async tx => {
-    if (existing.scoreRule === "dilemma") {
+    if (isDilemma(existing.scoreRule)) {
       const [current] = await tx.select().from(t.game).where(eq(t.game.id, id)).for("update");
       const [started] = await tx.select({ id: t.dilemmaMove.gameId }).from(t.dilemmaMove).where(eq(t.dilemmaMove.gameId, id)).limit(1);
-      if (started) values.gameMasterId = current.gameMasterId;
+      if (started || (existing.scoreRule === repeatedRule && current.groups)) values.gameMasterId = current.gameMasterId;
+      if (existing.scoreRule === repeatedRule) values.order = current.order;
     }
     await tx.update(t.game).set(values).where(eq(t.game.id, id));
   });
@@ -199,7 +203,7 @@ export async function deleteGame(id: number) {
 export async function saveResults(gameId: number, f: FormData) {
   await requireAdmin();
   const [game] = await db.select().from(t.game).where(eq(t.game.id, gameId));
-  if (!game || game.scoreRule === "dilemma") throw new Error("Automatisk poengberegning");
+  if (!game || game.kind !== "kveld" || game.mode !== "manuell" || isDilemma(game.scoreRule)) throw new Error("Automatisk poengberegning");
   const played = playerIds.filter((id) => f.get(`played:${id}`) === "on");
   const results = played.flatMap((playerId) => {
     const placement = int(f, `placement:${playerId}`);
@@ -294,71 +298,113 @@ export async function setCurrentAgendaItem(meetingId: number, itemId: number | n
   refresh();
 }
 
-/**
- * Makes a step current and applies its side effects:
- * spill opens the round's game (players from attendance), resultat closes it.
- */
-async function goToStep(meetingId: number, itemId: number | null) {
-  await db
-    .update(t.meeting)
-    .set({ currentAgendaItemId: itemId, recapGameId: null, ...(itemId !== null && { status: "live" as const }) })
-    .where(eq(t.meeting.id, meetingId));
-  const [item] = itemId === null ? [] : await db.select().from(t.agendaItem).where(eq(t.agendaItem.id, itemId));
-  if (item?.round && (item.kind === "spill" || item.kind === "resultat")) {
-    const [g] = await db
-      .select()
-      .from(t.game)
-      .where(and(eq(t.game.meetingId, meetingId), eq(t.game.kind, "kveld"), eq(t.game.order, item.round)));
-    if (g && item.kind === "spill") {
-      await db.update(t.game).set({ status: "aapen" }).where(eq(t.game.id, g.id));
-      const players = await db.select().from(t.gamePlayer).where(eq(t.gamePlayer.gameId, g.id));
-      if (players.length === 0) {
-        const present = await db
-          .select({ playerId: t.meetingPlayer.playerId })
-          .from(t.meetingPlayer)
-          .where(and(eq(t.meetingPlayer.meetingId, meetingId), eq(t.meetingPlayer.present, true)));
-        if (present.length) await db.insert(t.gamePlayer).values(present.map((x) => ({ gameId: g.id, playerId: x.playerId })));
-      }
-    }
-    if (g && item.kind === "resultat") {
-      await db.update(t.game).set({ status: "ferdig" }).where(eq(t.game.id, g.id));
-      await syncResults(g.id);
-    }
-  }
-  await audit("agenda.current", { meetingId, itemId, kind: item?.kind });
+export async function saveSchedule(meetingId: number, form: FormData) {
+  await requireAdmin();
+  await db.update(t.meeting).set({ date: str(form, "date"), location: str(form, "location") })
+    .where(and(eq(t.meeting.id, meetingId), eq(t.meeting.status, "planlagt")));
+  await audit("meeting.schedule", { meetingId });
+  refresh();
 }
 
-/** Next/previous step. Next from a planned meeting starts it; next after the last step finishes it. */
-export async function stepMeeting(meetingId: number, dir: 1 | -1) {
+export async function startEvening(meetingId: number, form: FormData) {
   await requireAdmin();
-  const { moveStep } = await import("@/lib/evening");
-  const [m] = await db.select().from(t.meeting).where(eq(t.meeting.id, meetingId));
-  if (!m) throw new Error("Møtet finnes ikke");
-  const items = await db.select().from(t.agendaItem).where(eq(t.agendaItem.meetingId, meetingId));
-  const current = m.status === "ferdig" ? null : m.currentAgendaItemId;
-  const target = m.status === "ferdig" && dir === -1 ? moveStep(items, null, -1) : moveStep(items, current, dir);
-  if (target) {
-    await goToStep(meetingId, target.id);
-  } else if (dir === 1 && current !== null) {
-    await db.update(t.meeting).set({ status: "ferdig", currentAgendaItemId: null }).where(eq(t.meeting.id, meetingId));
-    await audit("meeting.status", { meetingId, status: "ferdig" });
-  } else if (dir === -1 && m.status === "ferdig") {
-    const last = [...items].sort((a, b) => b.order - a.order)[0];
-    if (last) await goToStep(meetingId, last.id);
-  }
+  await startPresentation(meetingId, form);
   refresh();
+}
+
+// Bind the current slide, not an offset. Retries and stale tabs must not skip a reveal.
+export async function advanceEvening(meetingId: number, currentId: number | null) {
+  await requireAdmin();
+  const items = await db.select().from(t.agendaItem).where(eq(t.agendaItem.meetingId, meetingId));
+  const next = moveStep(items, currentId, 1);
+  if (next || currentId !== null) await goToStep(meetingId, next?.id ?? null, currentId);
+  refresh();
+}
+
+async function goToStep(meetingId: number, itemId: number | null, expected?: number | null) {
+  await db.transaction(async tx => {
+    const games = await tx.select().from(t.game).where(and(eq(t.game.meetingId, meetingId), eq(t.game.kind, "kveld")))
+      .orderBy(t.game.id).for("update");
+    const [m] = await tx.select().from(t.meeting).where(eq(t.meeting.id, meetingId)).for("update");
+    if (!m || m.status === "ferdig" || (expected !== undefined && (m.status !== "live" || m.currentAgendaItemId !== expected))) return;
+    const items = await tx.select().from(t.agendaItem).where(eq(t.agendaItem.meetingId, meetingId));
+    const item = items.find(a => a.id === itemId);
+    if (itemId !== null && !item) return;
+    const g = item?.round ? games.find(game => game.order === item.round) : undefined;
+    const active = games.find(game => game.status === "aapen");
+    if (active && (active.scoreRule === repeatedRule || active.id !== g?.id || item?.kind !== "resultat")) return;
+    if (g && item?.kind === "spill") {
+      if (g.status !== "planlagt") return;
+      const roster = await tx.select().from(t.gamePlayer).where(eq(t.gamePlayer.gameId, g.id));
+      if (g.scoreRule === repeatedRule && !validPairs(g.groups, roster.map(p => p.playerId))) return;
+      if (!roster.length) {
+        const present = await tx.select().from(t.meetingPlayer).where(and(eq(t.meetingPlayer.meetingId, meetingId), eq(t.meetingPlayer.present, true)));
+        if (present.length) await tx.insert(t.gamePlayer).values(present.map(p => ({ gameId: g.id, playerId: p.playerId })));
+      }
+      await tx.update(t.game).set({ status: "aapen" }).where(eq(t.game.id, g.id));
+    }
+    if (g && item?.kind === "resultat") {
+      if (g.scoreRule === repeatedRule && g.status !== "ferdig") return;
+      if (g.scoreRule === "dilemma") {
+        const roster = await tx.select().from(t.gamePlayer).where(eq(t.gamePlayer.gameId, g.id));
+        const n = roster.filter(p => p.playerId !== g.gameMasterId).length;
+        const moves = await tx.select({ id: t.dilemmaMove.playerId }).from(t.dilemmaMove).where(eq(t.dilemmaMove.gameId, g.id));
+        if (n < 2 || moves.length !== n * (n - 1)) return;
+      }
+      await tx.update(t.game).set({ status: "ferdig" }).where(eq(t.game.id, g.id));
+      await syncResults(g.id, tx);
+    }
+    const finish = itemId === null && expected !== undefined;
+    await tx.update(t.meeting).set({ currentAgendaItemId: itemId, recapGameId: null,
+      status: finish ? "ferdig" : "live" }).where(eq(t.meeting.id, meetingId));
+    await tx.insert(t.auditLog).values({ action: finish ? "meeting.finish" : "agenda.current", details: { meetingId, itemId, kind: item?.kind } });
+  });
 }
 
 export async function setGameStatus(gameId: number, status: "planlagt" | "aapen" | "ferdig") {
   await requireAdmin();
   const [game] = await db.select().from(t.game).where(eq(t.game.id, gameId));
   if (!game) throw new Error("Spillet finnes ikke");
+  if (game.kind !== "mellomspill") return;
   await db.transaction(async tx => {
     await tx.update(t.game).set({ status, ...(status !== "ferdig" && { orderedFood: null }) }).where(eq(t.game.id, gameId));
     if (status !== "ferdig") await tx.update(t.meeting).set({ recapGameId: null }).where(eq(t.meeting.recapGameId, gameId));
+    await syncResults(gameId, tx);
   });
-  if (game.kind === "mellomspill") await syncResults(gameId);
   await audit("game.status", { gameId, status });
+  refresh();
+}
+
+export async function continueDilemma(gameId: number, turn: number, mode: "reveal" | "same" | "new" | "finish") {
+  await requireAdmin();
+  if (!["reveal", "same", "new", "finish"].includes(mode)) return;
+  await db.transaction(async tx => {
+    const [g] = await tx.select().from(t.game).where(eq(t.game.id, gameId)).for("update");
+    if (!g?.meetingId || g.scoreRule !== repeatedRule || g.status !== "aapen" || g.dilemmaTurn !== turn || !g.groups) return;
+    const [m] = await tx.select().from(t.meeting).where(eq(t.meeting.id, g.meetingId)).for("update");
+    if (m.status !== "live") return;
+    const items = await tx.select().from(t.agendaItem).where(and(eq(t.agendaItem.meetingId, m.id), eq(t.agendaItem.round, g.order)));
+    const play = items.find(i => i.kind === "spill");
+    const result = items.find(i => i.kind === "resultat");
+    if (!play || !result || m.currentAgendaItemId !== (mode === "reveal" ? play.id : result.id)) return;
+    const roster = await tx.select().from(t.gamePlayer).where(eq(t.gamePlayer.gameId, gameId));
+    const moves = await tx.select({ player: t.dilemmaMove.playerId, opponent: t.dilemmaMove.opponentId }).from(t.dilemmaMove)
+      .where(and(eq(t.dilemmaMove.gameId, gameId), eq(t.dilemmaMove.turn, turn)));
+    if (!validPairs(g.groups, roster.map(p => p.playerId)) || !g.groups.every(([a,b]) =>
+      moves.some(r => r.player === a && r.opponent === b) && moves.some(r => r.player === b && r.opponent === a))) return;
+    if (mode === "reveal") {
+      // Keep the exercise open. Only finish awards placement points.
+      await tx.update(t.meeting).set({ currentAgendaItemId: result.id }).where(eq(t.meeting.id, m.id));
+    } else if (mode === "finish") {
+      await tx.update(t.game).set({ status: "ferdig" }).where(eq(t.game.id, gameId));
+    } else {
+      const groups = mode === "new" ? changePairs(g.groups) : g.groups;
+      if (!groups) return;
+      await tx.update(t.game).set({ groups, dilemmaTurn: turn + 1 }).where(eq(t.game.id, gameId));
+      await tx.update(t.meeting).set({ currentAgendaItemId: play.id }).where(eq(t.meeting.id, m.id));
+    }
+    await tx.insert(t.auditLog).values({ action: "dilemma.turn", details: { gameId, turn, mode } });
+  });
   refresh();
 }
 
@@ -412,7 +458,7 @@ export async function applyTemplate(meetingId: number, f: FormData) {
   if (!tpl) throw new Error("Ukjent mal");
   const replaceGames = f.get("replaceGames") === "on";
   await db.transaction(async (tx) => {
-    await tx.update(t.meeting).set({ ...meetingInfoFromTemplate(tpl), currentAgendaItemId: null }).where(eq(t.meeting.id, meetingId));
+    await tx.update(t.meeting).set({ ...meetingInfoFromTemplate(tpl), templateId: null, currentAgendaItemId: null }).where(eq(t.meeting.id, meetingId));
     await tx.delete(t.agendaItem).where(eq(t.agendaItem.meetingId, meetingId));
     await tx.insert(t.agendaItem).values(agendaFromTemplate(tpl).map((a) => ({ meetingId, ...a })));
     if (replaceGames) await tx.delete(t.game).where(eq(t.game.meetingId, meetingId));
@@ -429,7 +475,7 @@ export async function applyTemplate(meetingId: number, f: FormData) {
 export async function fillGameFromAttendance(gameId: number) {
   await requireAdmin();
   const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
-  if (!g?.meetingId) return;
+  if (!g?.meetingId || g.scoreRule === repeatedRule) return;
   const present = await db
     .select({ playerId: t.meetingPlayer.playerId })
     .from(t.meetingPlayer)
@@ -507,7 +553,7 @@ export async function shuffleGroups(gameId: number, f: FormData) {
   const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
   if (!g) throw new Error("Spillet finnes ikke");
   if (g.scoreRule === "dilemma") throw new Error("Alle møter alle.");
-  const size = Math.max(1, Number(f.get("size")) || 2);
+  const size = g.scoreRule === repeatedRule ? 2 : Math.max(1, Number(f.get("size")) || 2);
   const present = await groupPool({ ...g, gameMasterId: null });
   // Another player set as game master by hand keeps that role; the host rule only applies otherwise.
   const otherMaster = g.gameMasterId && g.gameMasterId !== hostId ? g.gameMasterId : null;
@@ -517,15 +563,21 @@ export async function shuffleGroups(gameId: number, f: FormData) {
   const hostIn = hostHere && hostPlays(others.length, size, everyone);
   const pool = hostIn ? [...others, hostId] : others;
   const gameMasterId = otherMaster ?? (hostHere && !hostIn ? hostId : null);
+  if (g.scoreRule === repeatedRule && (pool.length < 2 || pool.length % 2)) return;
   const groups = splitGroups(pool, size);
-  await db.transaction(async (tx) => {
+  const changed = await db.transaction(async (tx) => {
+    if (g.scoreRule === repeatedRule) {
+      const [current] = await tx.select().from(t.game).where(eq(t.game.id, gameId)).for("update");
+      if (current.status !== "planlagt" || current.dilemmaTurn !== 1) return false;
+    }
     await tx.update(t.game).set({ groups, gameMasterId }).where(eq(t.game.id, gameId));
     if (pool.length) {
       await tx.delete(t.gamePlayer).where(eq(t.gamePlayer.gameId, gameId));
       await tx.insert(t.gamePlayer).values(pool.map((playerId) => ({ gameId, playerId })));
     }
+    return true;
   });
-  await audit("game.groups", { gameId, groups });
+  if (changed) await audit("game.groups", { gameId, groups });
   refresh();
 }
 
@@ -533,7 +585,7 @@ export async function shuffleGroups(gameId: number, f: FormData) {
 export async function movePlayerToGroup(gameId: number, playerId: string, f: FormData) {
   await requireAdmin();
   const [g] = await db.select().from(t.game).where(eq(t.game.id, gameId));
-  if (!g?.groups || g.scoreRule === "dilemma") return;
+  if (!g?.groups || isDilemma(g.scoreRule)) return;
   const to = Number(f.get("to"));
   const groups = g.groups.map((x) => x.filter((id) => id !== playerId));
   if (to >= groups.length) groups.push([playerId]);
@@ -546,6 +598,8 @@ export async function movePlayerToGroup(gameId: number, playerId: string, f: For
 
 export async function clearGroups(gameId: number) {
   await requireAdmin();
+  const [game] = await db.select().from(t.game).where(eq(t.game.id, gameId));
+  if (!game || isDilemma(game.scoreRule)) return;
   await db.update(t.game).set({ groups: null }).where(eq(t.game.id, gameId));
   await audit("game.groups", { gameId, groups: null });
   refresh();

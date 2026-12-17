@@ -8,6 +8,7 @@ import { ReportForm } from "@/components/report-form";
 import { Wordmark } from "@/components/site-chrome";
 import { Loading } from "@/components/ui";
 import { playerName } from "@/config/players";
+import { isDilemma, repeatedRule } from "@/lib/dilemma";
 import { currentPlayer } from "@/lib/auth";
 import { playerPrompts } from "@/lib/player-prompts";
 import { isScoreRule, scoreRules } from "@/lib/evening";
@@ -28,11 +29,17 @@ async function Me({ searchParams }: Props) {
       <h1 className="text-3xl font-semibold">{playerName(me)}</h1>
       {prompts.map(g => {
         const rule = isScoreRule(g.scoreRule) ? scoreRules[g.scoreRule] : null;
-        if (g.scoreRule === "dilemma") return g.decisions.length ? (
+        if (isDilemma(g.scoreRule)) return g.decisions.length ? (
           <section key={g.id} className="card flex flex-col gap-4">
             <h2 className="text-2xl font-semibold">{g.name}</h2>
             {g.rulesText && <p className="whitespace-pre-line text-sm">{g.rulesText}</p>}
-            {g.decisions.map(d => <DilemmaForm key={d.opponentId} gameId={g.id} name={playerName(d.opponentId)} decision={d} />)}
+            {g.scoreRule === repeatedRule && <h3 className="font-semibold">Omgang {g.dilemmaTurn}</h3>}
+            {g.last && <div className="rounded-xl bg-krem p-3 text-sm">
+              <strong>Omgang {g.last.turn}</strong>
+              <p>Du: {g.last.cooperate ? "Samarbeid" : "Svik"}</p>
+              <p>{playerName(g.last.opponentId)}: {g.last.opponentCooperates ? "Samarbeid" : "Svik"}</p>
+            </div>}
+            {g.decisions.map(d => <DilemmaForm key={d.opponentId + ":" + g.dilemmaTurn} turn={g.dilemmaTurn} gameId={g.id} name={playerName(d.opponentId)} decision={d} />)}
           </section>
         ) : null;
         if (g.scoreRule === "matvalg") return <section key={g.id} className="card flex flex-col gap-4">

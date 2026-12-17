@@ -2,13 +2,13 @@ import "dotenv/config";
 import { randomInt } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { agendaFromTemplate, gamesFromTemplate, meetingInfoFromTemplate, season, mellomspillTemplates } from "../config/games";
+import { season, mellomspillTemplates } from "../config/games";
 import { defaultFoods } from "../lib/matvalg";
 import { playerIds } from "../config/players";
-import { agendaItem, auditLog, game, meeting, playerPin } from "./schema";
+import { auditLog, game, meeting, playerPin } from "./schema";
 
 // Idempotent: inserts the planned season only when the meeting table is empty.
-// Each meeting gets its template agenda (round 2 secret) and two games.
+// Create evening games and the presentation only at Start.
 
 async function main() {
   const url = process.env.DATABASE_URL;
@@ -29,15 +29,7 @@ async function main() {
   }
 
   await db.transaction(async (tx) => {
-    const rows = await tx
-      .insert(meeting)
-      .values(season.map((t, i) => ({ number: i + 1, ...meetingInfoFromTemplate(t), status: "planlagt" as const })))
-      .returning();
-    for (const [i, m] of rows.entries()) {
-      const t = season[i];
-      await tx.insert(agendaItem).values(agendaFromTemplate(t).map((a) => ({ meetingId: m.id, ...a })));
-      await tx.insert(game).values(gamesFromTemplate(t).map((g) => ({ meetingId: m.id, kind: "kveld" as const, ...g })));
-    }
+    await tx.insert(meeting).values(season.map((t, i) => ({ number: i + 1, templateId: t.id, title: t.title })));
     await tx.insert(game).values(
       mellomspillTemplates
         .filter((template) => template.before !== null && template.before <= season.length)
@@ -56,7 +48,7 @@ async function main() {
           outcome: template.outcome ?? null,
         })),
     );
-    await tx.insert(auditLog).values({ action: "seed", details: { meetings: rows.length } });
+    await tx.insert(auditLog).values({ action: "seed", details: { meetings: season.length } });
   });
 
   console.log(`La inn ${season.length} møter med program og mellomspill.`);

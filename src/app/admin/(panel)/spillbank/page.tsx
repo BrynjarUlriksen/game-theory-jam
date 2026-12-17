@@ -7,7 +7,7 @@ import { gameTemplates, media, mellomspillTemplates, plays, type Round } from "@
 // Admin only: the library shows round 2, which is secret for players.
 
 function RoundCard({ label, round, mathKey }: { label: string; round: Round; mathKey: [string, 1 | 2] }) {
-  const math = roundMath[mathKey[0]]?.[mathKey[1]];
+  const math = roundMath[mathKey[0]]?.[round.theorySlot ?? mathKey[1]];
   return (
     <div className="rounded-2xl bg-krem p-4">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -21,10 +21,10 @@ function RoundCard({ label, round, mathKey }: { label: string; round: Round; mat
         <p>{round.theory}</p>
         {math && <TheoryMathBlock math={math} />}
       </div>
-      <div className="mt-3 text-sm">
+      {round.case && <div className="mt-3 text-sm">
         <div className="label">Case</div>
         <p>{round.case}</p>
-      </div>
+      </div>}
     </div>
   );
 }

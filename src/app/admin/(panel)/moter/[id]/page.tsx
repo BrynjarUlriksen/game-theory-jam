@@ -28,6 +28,8 @@ async function Meeting({ params }: { params: PageProps<"/admin/moter/[id]">["par
       </AdminTitle>
 
       <div className="flex flex-col gap-6">
+        <Link href={`/admin?mote=${m.id}`} className="btn-dark">Kjør kvelden</Link>
+        {(!m.templateId || m.status === "live") && <>
         <section className="card flex flex-wrap items-center gap-2">
           <StatusPill status={m.status} />
           <div className="ml-auto flex flex-wrap gap-2">
@@ -142,6 +144,7 @@ async function Meeting({ params }: { params: PageProps<"/admin/moter/[id]">["par
           </form>
         </section>
 
+        </>}
         <form action={deleteMeeting.bind(null, m.id)}>
           <DangerButton label="Slett møtet" confirm={`Slette møte #${m.number} med alle spill og resultater?`} />
         </form>

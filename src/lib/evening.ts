@@ -5,6 +5,8 @@ export const stepKinds = {
   info: "Info",
   intro: "Velkommen",
   mellomspill: "Mellomspill",
+  svar: "Resultat",
+  forklaring: "Teori",
   oppgave: "Oppgave",
   spill: "Spill",
   resultat: "Resultat",

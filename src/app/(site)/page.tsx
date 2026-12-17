@@ -7,7 +7,8 @@ import { currentItem, getLeaderboard, isRevealed, loadAll, publicAgendaFor } fro
 import { formatDate } from "@/lib/format";
 
 async function Home() {
-  const [data, board] = await Promise.all([loadAll(), getLeaderboard()]);
+  const data = await loadAll();
+  const board = await getLeaderboard(data);
   const live = currentItem(data);
   const next = live?.meeting ?? data.meetings.find((m) => m.status === "planlagt");
   const openMellomspill = data.games.filter((g) => g.kind === "mellomspill" && g.status === "aapen");

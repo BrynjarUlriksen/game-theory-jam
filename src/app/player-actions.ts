@@ -12,6 +12,7 @@ import { audit } from "@/lib/audit";
 import { currentPlayer, requirePlayer, verifyPlayerPin } from "@/lib/auth";
 import { ADMIN_COOKIE, COOKIE_MAX_AGE, PLAYER_COOKIE, SITE_COOKIE, makePlayerToken, playerNext } from "@/lib/auth-token";
 import { parseScore, type ScoreRule, type ScoreRuleInput, scoreRules, isScoreRule } from "@/lib/evening";
+import { isDilemma } from "@/lib/dilemma";
 import { submitDilemma } from "@/lib/dilemma-store";
 import { syncResults } from "@/lib/results";
 
@@ -66,8 +67,8 @@ export async function reportScores(gameId: number, _: ReportState, f: FormData):
   const [g] = await openPromptsFor(me, gameId);
   if (!g) return { error: "Ingen åpen oppgave." };
 
-  if (g.scoreRule === "dilemma") {
-    const status = await submitDilemma(gameId, me, String(f.get("opponent") ?? ""), String(f.get("move") ?? ""));
+  if (isDilemma(g.scoreRule)) {
+    const status = await submitDilemma(gameId, me, String(f.get("opponent") ?? ""), String(f.get("move") ?? ""), Number(f.get("turn")));
     if (status === "invalid") return { error: "Ugyldig valg eller stengt spill." };
     if (status !== "locked") await audit("score.report", { gameId, reportedBy: me });
     refresh();
@@ -100,11 +101,14 @@ export async function reportScores(gameId: number, _: ReportState, f: FormData):
     const value = f.get("answer");
     const score = parseRuleAnswer(rule, value, input);
     if (score === null) return { error: "Velg et gyldig svar." };
-    await db.transaction(async tx => {
+    const saved = await db.transaction(async tx => {
+      const [current] = await tx.select().from(t.game).where(eq(t.game.id, gameId)).for("update");
+      if (current?.status !== "aapen" || current.scoreRule !== rule) return false;
       await tx.delete(t.gameScore).where(and(eq(t.gameScore.gameId, gameId), eq(t.gameScore.playerId, me)));
       await tx.insert(t.gameScore).values({ gameId, playerId: me, score, reportId: randomUUID(), reportedBy: me });
+      return true;
     });
-    await syncResults(gameId);
+    if (!saved) return { error: "Svarrunden er stengt." };
     await audit("score.report", { gameId, reportedBy: me });
     refresh();
     return { ok: "Svar lagret." };
@@ -122,8 +126,14 @@ export async function reportScores(gameId: number, _: ReportState, f: FormData):
   if (rows.length === 0) return { error: "Fyll inn minst én poengsum." };
 
   const reportId = randomUUID();
-  await db.insert(t.gameScore).values(rows.map((r) => ({ gameId, ...r, reportId, reportedBy: me })));
-  await syncResults(gameId);
+  const saved = await db.transaction(async tx => {
+    const [current] = await tx.select().from(t.game).where(eq(t.game.id, gameId)).for("update");
+    if (current?.status !== "aapen" || current.mode !== "mobil") return false;
+    await tx.insert(t.gameScore).values(rows.map(r => ({ gameId, ...r, reportId, reportedBy: me })));
+    await syncResults(gameId, tx);
+    return true;
+  });
+  if (!saved) return { error: "Spillet er stengt." };
   await audit("score.report", { gameId, reportedBy: me });
   refresh();
   return { ok: `Sendt: ${rows.length} ${rows.length === 1 ? "spiller" : "spillere"}.` };

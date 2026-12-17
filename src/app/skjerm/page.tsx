@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { FormatPills } from "@/components/format";
+import { repeatedRule } from "@/lib/dilemma";
+import { PairResult } from "@/components/pair-result";
+import { MeanRecap } from "@/components/mean-recap";
 import { DilemmaProgress } from "@/components/dilemma-progress";
 import { ScreenBoard } from "@/components/screen-board";
 import { formatDate } from "@/lib/format";
@@ -24,7 +27,7 @@ import { absoluteUrl, qrSvg } from "@/lib/qr";
 
 export const metadata = { title: "Storskjerm | Game Theory Jam" };
 
-// Projector view. Follows the live meeting's current step; admin drives it from /admin/kveld.
+// Projector view. Follows the live meeting's current step; admin drives it from /admin.
 
 function Big({ kicker, title, children }: { kicker?: string; title: string; children?: React.ReactNode }) {
   return (
@@ -116,14 +119,24 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
   const game = roundGame(data, m, item.round);
 
   switch (item.kind) {
+    case "forklaring":
+      return <Big title={item.title}><p className="max-w-5xl text-4xl leading-snug whitespace-pre-line">{item.theory}</p></Big>;
+    case "svar":
     case "mellomspill": {
-      const g = data.games.find(g => g.id === m.recapGameId && g.kind === "mellomspill" && g.beforeMeetingNumber === m.number && g.status === "ferdig");
-      if (!g) return <Big title="Mellomspill" />;
+      const linked = data.games.filter(g => g.kind === "mellomspill" && g.beforeMeetingNumber === m.number);
+      const g = linked.find(g => g.id === (item.recapId ?? m.recapGameId) && g.status === "ferdig");
+      if (!g || (item.kind === "mellomspill" && item.recapId)) {
+        const question = g ?? linked[0];
+        return <Big title={question?.name ?? m.title}>
+          <p className="max-w-5xl text-4xl leading-snug whitespace-pre-line">{item.body ?? question?.rulesText ?? m.summary}</p>
+        </Big>;
+      }
       return <Big title={g.name}>
         {g.food && <div className="text-3xl">{g.food.tally.map(r => <p key={r.food}>{r.food}: {r.votes}</p>)}
           {g.orderedFood && <p>Bestilt: {g.orderedFood}</p>}</div>}
+        {g.scoreRule === "snitt34" && <MeanRecap game={g} showTheory={!item.recapId} />}
         {!!g.results.length && <Ranking rows={gameRanking(g)} />}
-        {g.theory && <p className="text-2xl">{g.theory}</p>}
+        {!item.recapId && g.scoreRule !== "snitt34" && g.theory && <p className="text-2xl">{g.theory}</p>}
       </Big>;
     }
     case "intro":
@@ -141,7 +154,7 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
       return (
         <Big kicker={`Runde ${item.round ?? ""}`} title={game?.name ?? item.title}>
           <FormatPills play={item.play ?? game?.play} medium={item.medium ?? game?.medium} large />
-          {(item.body ?? game?.rulesText) && (
+          {!(game?.scoreRule === repeatedRule && game.groups) && (item.body ?? game?.rulesText) && (
             <p className="max-w-5xl text-4xl leading-snug whitespace-pre-line">{item.body ?? game?.rulesText}</p>
           )}
           {game?.groups && <Groups groups={game.groups} gameMasterId={game.gameMasterId} />}
@@ -155,7 +168,13 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
         <div className="grid grid-cols-[1fr_auto] items-start gap-16">
           <Big kicker={`Spill · runde ${item.round ?? ""}`} title={game?.name ?? item.title}>
             <FormatPills play={item.play ?? game?.play} medium={item.medium ?? game?.medium} large />
-            {game?.scoreRule === "dilemma" ? (
+            {game?.scoreRule === repeatedRule ? (
+              <>
+                <div className="text-3xl font-semibold">Omgang {game.dilemmaTurn}</div>
+                {game.groups && <Groups groups={game.groups} gameMasterId={game.gameMasterId}
+                  reported={new Set(game.dilemmaProgress.filter(p => p.submitted).map(p => p.playerId))} />}
+              </>
+            ) : game?.scoreRule === "dilemma" ? (
               <div className="text-3xl"><DilemmaProgress progress={game.dilemmaProgress} /></div>
             ) : game?.groups ? (
               <>
@@ -190,9 +209,16 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
     }
 
     case "resultat": {
+      if (game?.scoreRule === repeatedRule && game.status === "aapen") {
+        return <Big title={`Gevinst · omgang ${game.dilemmaTurn}`}>
+          <div className="rounded-3xl bg-lys-krem p-5 text-4xl"><PairResult game={game} /></div>
+        </Big>;
+      }
       const math = mathFor(item.theoryRef);
       return (
         <Big kicker={`Resultat · runde ${item.round ?? ""}`} title={game?.name ?? "Resultat"}>
+          {game && (game.scoreRule === repeatedRule || game.scoreRule === "dilemma") &&
+            <div className="text-2xl font-semibold">Samlet gevinst · Kveldspoeng</div>}
           {game ? <Ranking rows={gameRanking(game)} /> : null}
           {item.theory && (
             <div className="mt-4 rounded-3xl bg-gull/60 p-8 text-2xl">
@@ -238,7 +264,7 @@ async function Step({ data, m, item }: { data: AllData; m: Meeting; item: Agenda
     case "ledertavle": {
       return (
         <Big kicker="Sesongen" title="Ledertavle">
-          <ScreenBoard board={await getLeaderboard()} />
+          <ScreenBoard board={await getLeaderboard(data)} />
         </Big>
       );
     }
@@ -271,7 +297,7 @@ async function Screen() {
   }
 
   // Between meetings: the next meeting, plus the season table once anyone has points.
-  const board = await getLeaderboard();
+  const board = await getLeaderboard(data);
   const upcoming = data.meetings.find((x) => x.status === "planlagt");
   const started = board.rows.some((r) => r.totalt !== 0);
   return (

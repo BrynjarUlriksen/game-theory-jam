@@ -20,6 +20,15 @@ export default function RulesPage() {
           </div>
         </section>
 
+        <section className="card">
+          <h2 className="mb-3 text-2xl font-semibold">Svik eller samarbeid · 10 spillere</h2>
+          <dl className="grid grid-cols-[1fr_auto] gap-2 tabular-nums">
+            <dt>Parspill · alle omganger samlet</dt><dd>1–10 p</dd>
+            <dt>Alle mot alle</dt><dd>1–10 p</dd>
+            <dt>3/4 av snittet · sesongbonus</dt><dd>3 / 2 / 1 p</dd>
+          </dl>
+        </section>
+
         {dropRules.length > 0 && (
         <section className="card">
           <h2 className="mb-3 text-2xl font-semibold">Stryk</h2>

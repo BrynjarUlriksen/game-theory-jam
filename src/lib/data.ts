@@ -1,10 +1,12 @@
 import "server-only";
 import { asc, desc } from "drizzle-orm";
 import { requireAdmin } from "./auth";
+import { isDilemma } from "./dilemma";
 import { foodResult } from "./matvalg";
 import { hostGameView } from "./privacy";
 import { db } from "@/db";
 import * as t from "@/db/schema";
+import { getTemplate, meetingInfoFromTemplate } from "@/config/games";
 import { playerIds } from "@/config/players";
 import { dropRules } from "@/config/rules";
 import { theoryRevealed, visibleAgenda } from "@/lib/agenda";
@@ -49,7 +51,7 @@ export async function loadAll(): Promise<AllData> {
     db.select().from(t.agendaItem).orderBy(asc(t.agendaItem.order), asc(t.agendaItem.id)),
     db.select().from(t.gameScore).orderBy(asc(t.gameScore.createdAt), asc(t.gameScore.id)),
     db.select().from(t.foodBallot),
-    db.select({ gameId: t.dilemmaMove.gameId, playerId: t.dilemmaMove.playerId }).from(t.dilemmaMove),
+    db.select({ gameId: t.dilemmaMove.gameId, playerId: t.dilemmaMove.playerId, turn: t.dilemmaMove.turn }).from(t.dilemmaMove),
   ]);
 
   const attendance = new Map<number, Set<string>>();
@@ -59,7 +61,10 @@ export async function loadAll(): Promise<AllData> {
     attendance.get(row.meetingId)!.add(row.playerId);
   }
   return {
-    meetings,
+    meetings: meetings.map(m => {
+      const template = m.status === "planlagt" && m.templateId ? getTemplate(m.templateId) : null;
+      return template ? { ...m, ...meetingInfoFromTemplate(template) } : m;
+    }),
     agenda,
     attendance,
     games: games.map(g => {
@@ -71,8 +76,8 @@ export async function loadAll(): Promise<AllData> {
       food: food ? { tally: food.tally, top: food.top } : null,
       foodRespondents: votes.map(b => b.playerId),
       participantIds,
-      dilemmaProgress: g.scoreRule !== "dilemma" ? [] : participantIds.filter(id => id !== g.gameMasterId).map(playerId => ({
-        playerId, submitted: moves.filter(r => r.gameId === g.id && r.playerId === playerId).length,
+      dilemmaProgress: !isDilemma(g.scoreRule) ? [] : participantIds.filter(id => id !== g.gameMasterId).map(playerId => ({
+        playerId, submitted: moves.filter(r => r.gameId === g.id && r.turn === g.dilemmaTurn && r.playerId === playerId).length,
       })),
       ...hostGameView(g, scores.filter((x) => x.gameId === g.id),
         food ? food.points.map(p => ({ gameId: g.id, playerId: p.playerId, placement: p.points === 3 ? 1 : 2, rawValue: null }))
@@ -125,8 +130,8 @@ export type Leaderboard = {
   completedCount: number;
 };
 
-export async function getLeaderboard(): Promise<Leaderboard> {
-  const data = await loadAll();
+export async function getLeaderboard(existing?: AllData): Promise<Leaderboard> {
+  const data = existing ?? await loadAll();
   const input = toScoringInput(data);
   const standings = computeStandings(input);
   const timeline = tellerTimeline(input);

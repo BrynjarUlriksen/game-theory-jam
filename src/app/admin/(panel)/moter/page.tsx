@@ -16,7 +16,7 @@ async function List() {
             <span className="flex-1">
               <span className="font-semibold">{m.title}</span>
               <span className="block text-xs text-burgunder-50">
-                {formatDate(m.date)} · {data.games.filter((g) => g.meetingId === m.id).length} spill · {data.attendance.get(m.id)?.size ?? 0} til stede
+                {formatDate(m.date)} · {m.templateId && m.status === "planlagt" ? 2 : data.games.filter((g) => g.meetingId === m.id).length} spill · {data.attendance.get(m.id)?.size ?? 0} til stede
               </span>
             </span>
             <StatusPill status={m.status} />

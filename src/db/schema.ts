@@ -28,6 +28,8 @@ export const meeting = pgTable("meeting", {
   location: text("location"),
   theme: text("theme"),
   status: meetingStatus("status").notNull().default("planlagt"),
+  /** Seeded plan to snapshot at start. Null keeps a custom agenda. */
+  templateId: text("template_id"),
   /** Public pitch, shown on the meeting page in every status. */
   summary: text("summary"),
   /** Round 1 rules. Round 2 stays in the agenda as a secret item. */
@@ -67,6 +69,8 @@ export const agendaItem = pgTable(
     kind: text("kind").notNull().default("info"),
     /** Round 1 or 2 for oppgave/spill/resultat steps: the meeting's game with this order. */
     round: integer("round"),
+    /** Fixed at start so a later ballot cannot change the presentation order. */
+    recapId: integer("recap_id"),
   },
   (t) => [index("agenda_meeting_idx").on(t.meetingId)],
 );
@@ -103,6 +107,7 @@ export const game = pgTable(
     lowerWins: boolean("lower_wins").notNull().default(false),
     /** How reported answers become placements, see lib/evening.ts scoreRules. Null = sum of scores. */
     scoreRule: text("score_rule"),
+    dilemmaTurn: integer("dilemma_turn").notNull().default(1),
     foodOptions: jsonb("food_options").$type<string[]>(),
     orderedFood: text("ordered_food"),
     /** Whether placements contribute bonus points. */
@@ -121,13 +126,14 @@ export const game = pgTable(
   (t) => [index("game_meeting_idx").on(t.meetingId)],
 );
 
-// One move per opponent. The reciprocal row locks both moves.
+// One move per opponent per turn. The reciprocal row locks both moves.
 export const dilemmaMove = pgTable("dilemma_move", {
   gameId: integer("game_id").notNull().references(() => game.id, { onDelete: "cascade" }),
   playerId: text("player_id").notNull(),
   opponentId: text("opponent_id").notNull(),
+  turn: integer("turn").notNull().default(1),
   cooperate: boolean("cooperate").notNull(),
-}, t => [primaryKey({ columns: [t.gameId, t.playerId, t.opponentId] })]);
+}, t => [primaryKey({ columns: [t.gameId, t.playerId, t.opponentId, t.turn] })]);
 
 export const foodBallot = pgTable("food_ballot", {
   gameId: integer("game_id").notNull().references(() => game.id, { onDelete: "cascade" }),

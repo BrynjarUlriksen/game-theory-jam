@@ -25,8 +25,9 @@ async function List() {
                 {g.status === "aapen" ? "Svarrunde åpen" : g.status === "ferdig" ? "Resultat klart" : "Ikke åpnet"} · {g.scoreRule === "matvalg" ? g.foodRespondents.length : g.scores.length} svar · {g.results.length} rangert
               </span>
             </Link>
+            {g.beforeMeetingNumber && <Link href={`/admin?mote=${data.meetings.find(m => m.number === g.beforeMeetingNumber)?.id ?? ""}`} className="btn-dark btn-sm">Kjør kvelden</Link>}
             <form action={setGameStatus.bind(null, g.id, g.status === "aapen" ? "ferdig" : "aapen")}>
-              <button className="btn-outline btn-sm">{g.status === "aapen" ? "Steng" : "Åpne"}</button>
+              <button className="btn-outline btn-sm">{g.status === "aapen" ? "Steng" : g.status === "ferdig" ? "Åpne igjen" : "Åpne"}</button>
             </form>
           </li>
         ))}
