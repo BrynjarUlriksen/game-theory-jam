@@ -35,8 +35,8 @@ const choose = async (page, name, move) => {
     await host.getByRole('button',{ name:'Logg inn' }).click();
     await host.waitForURL('**/admin');
     await host.goto(base+'/admin/kveld?mote=3');
-    await host.getByRole('button',{ name:'Start →' }).click();
-    await host.getByRole('button',{ name:'Neste →' }).waitFor();
+    await host.getByRole('button',{ name:'Start kvelden →' }).click();
+    await host.getByRole('button',{ name:'Vis resultat' }).waitFor();
     const login = async (player,pin) => {
       const page = await browser.newPage();
       await page.goto(base+'/meg?mote=3');
@@ -81,7 +81,8 @@ const choose = async (page, name, move) => {
     await screen.goto(base+'/skjerm');
     await screen.getByText('2 / 2',{ exact:true }).first().waitFor();
     assert.equal(await screen.getByText('+3',{ exact:true }).count(),0);
-    await host.getByRole('button',{ name:'Neste →' }).click();
+    await host.reload();
+    await host.getByRole('button',{ name:'Vis resultat' }).click();
     await screen.getByRole('listitem').filter({ hasText:'Malin' }).getByText('+3',{ exact:true }).waitFor();
     await a.reload();
     await a.getByRole('heading',{ name:'Adrian' }).waitFor();

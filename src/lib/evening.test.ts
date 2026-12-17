@@ -16,6 +16,7 @@ describe("evening steps", () => {
       "oppgave2",
       "spill2",
       "resultat2",
+      "teori",
       "vinner",
       "ledertavle",
     ]);
@@ -23,7 +24,7 @@ describe("evening steps", () => {
 
   it("theory and everything in round 2 are secret", () => {
     const secret = items.filter((a) => a.secret).map((a) => `${a.kind}${a.round ?? ""}`);
-    expect(secret).toEqual(["teori", "oppgave2", "spill2", "resultat2"]);
+    expect(secret).toEqual(["teori", "oppgave2", "spill2", "resultat2", "teori"]);
   });
 
   it("moves forward and back, null at the ends", () => {

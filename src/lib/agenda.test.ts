@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { agendaFromTemplate, gameTemplates, meetingInfoFromTemplate } from "@/config/games";
 import type { AgendaItem, Meeting } from "@/db/schema";
+import { mathFor } from "@/config/theory-math";
 import { theoryRevealed, visibleAgenda } from "./agenda";
 
 const tpl = gameTemplates[0];
@@ -10,6 +11,19 @@ const meeting = (status: Meeting["status"], currentId: number | null = null) =>
   ({ id: 1, status, currentAgendaItemId: currentId, ...meetingInfoFromTemplate(tpl) }) as unknown as Meeting;
 
 describe("evening flow", () => {
+  it("schedules the recap before the introduction", () => {
+    expect(items.slice(0, 2).map(a => [a.kind, a.time])).toEqual([["mellomspill", "17:00"], ["intro", "17:20"]]);
+  });
+
+  it("keeps repeated theory with the pairs and the one-shot matrix with the finale", () => {
+    const intro = meeting("planlagt");
+    expect(intro.rules).toMatch(/Sett dere sammen/);
+    expect(byKind("teori").theoryRef).toBe(intro.theoryRef);
+    expect(mathFor(intro.theoryRef)?.steps.join(" ")).toContain("18 > 10");
+    expect(byKind("oppgave", 2)).toMatchObject({ title: "Oppgave: Alle mot alle", secret: true });
+    expect(mathFor(items.filter(a => a.kind === "teori")[1].theoryRef)?.matrices?.[0].cells[0][1]).toEqual([0, 5]);
+  });
+
   it("puts theory after round 1 results and before round 2", () => {
     const kinds = items.map((a) => `${a.kind}${a.round ?? ""}`);
     expect(kinds.indexOf("teori")).toBeGreaterThan(kinds.indexOf("resultat1"));
@@ -34,7 +48,7 @@ describe("evening flow", () => {
 
   it("keeps earlier secret items visible later in the evening", () => {
     const m = meeting("live", byKind("ledertavle").id);
-    expect(visibleAgenda(items, m).filter((a) => a.secret)).toHaveLength(4);
+    expect(visibleAgenda(items, m).filter((a) => a.secret)).toHaveLength(5);
   });
 
   it("planned: no agenda, no theory; done: everything", () => {
